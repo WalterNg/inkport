@@ -11,7 +11,7 @@ Bảng nổi tiếng Việt nhận diện nội dung chương, tô vùng và m�
 
 ## Dùng
 
-- Kiểm tra vùng vàng, mốc **ĐẦU / CUỐI** và ô **Gốc đã chọn**. Nếu chưa đúng, bấm **Chọn mốc đầu/cuối** rồi bấm đoạn văn trên trang. Mốc đảo bị từ chối. Hoặc bôi đen một đoạn bất kỳ rồi bấm **Lấy vùng bôi đen** để lấy chính phần đó.
+- Kiểm tra vùng vàng, mốc **ĐẦU / CUỐI** và ô **Gốc đã chọn**. **Giữ chuột vào nhãn ĐẦU hoặc CUỐI rồi kéo tới đoạn văn muốn lấy**, thả để xác nhận. Highlight và ô gốc cập nhật trong lúc kéo; Dịch chỉ bật lại sau khi thả. Kéo sát mép trên/dưới để tự cuộn trang hoặc khung đọc. Nhấn **Esc** để hủy và giữ vùng trước kéo. Mốc không đi vượt nhau; kéo một mốc giữ nguyên điểm cắt của mốc còn lại nếu trước đó đã bôi đen. Có thể dùng Tab đến mốc rồi Enter/Space để chọn đoạn bằng bàn phím. Nếu chưa đúng, bấm **Chọn mốc đầu/cuối** rồi bấm đoạn văn trên trang. Mốc đảo bị từ chối. Hoặc bôi đen một đoạn bất kỳ rồi bấm **Lấy vùng bôi đen** để lấy chính phần đó.
 - Chỉnh hướng dẫn, chọn model; nhập tên bộ và **Lưu prompt** để dùng lại. Bấm **Dịch**. Ô bản dịch nhận streaming, có thể sửa và sao chép. **Hủy** giữ phần đã nhận và báo chưa hoàn tất.
 - Nội dung trang đổi khiến vùng cũ hết hiệu lực: nhận diện lại trước khi dịch. Tự nhận diện chỉ là gợi ý; không đảm bảo đúng mọi website. Giới hạn thử nghiệm là 30.000 ký tự/lượt.
 - Lỗi backend/ghép/phiên/hạn mức giữ nguyên ô gốc, prompt và bản dịch trong bảng hiện tại. Chạy backend, ghép lại hoặc kết nối lại ChatGPT theo lỗi rồi thử lại thủ công. Không tự retry hay mua credit. Đóng bảng hoặc tab hủy yêu cầu đang chạy; **đóng bảng không lưu bản dịch**, hãy sao chép bản cần giữ trước khi đóng.
@@ -26,6 +26,8 @@ npm ci --prefix prototypes/chrome-extension
 npm test --prefix prototypes/chrome-extension
 node --test prototypes/chatgpt-plus/*.test.mjs
 ```
+
+Sau khi cập nhật mã hoặc thư mục dist: vào `chrome://extensions` → bấm nút **Tải lại / Reload** của Inkport, sau đó tải lại trang truyện và mở Inkport. Sao chép bản dịch chưa lưu trước khi tải lại trang. Giữ nguyên thư mục extension đã nạp để giữ khóa ghép và prompt.
 
 Runtime extension cần Chrome 124 trở lên và không cần build/dependency. `happy-dom` chỉ dành cho test. Kiểm thử DOM tự động bao gồm p, div/BR, nested text, navigation/hidden, vùng ngắn/rỗng, selection chính xác và DOM đổi. Kiểm thử service worker mô phỏng Chrome API xác minh nguồn message/port, fixed backend, trusted storage, không lộ khóa, hủy và luồng thiếu done. Fixture trong trình duyệt cho phép kiểm UI; vẫn cần người dùng tự load-unpacked và thử trên website phù hợp để xác minh tích hợp Chrome thật.
 
