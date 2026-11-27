@@ -4,6 +4,7 @@
 _bmad/render/
 _bmad
 .agents
+.codex
 
 # Thông tin đăng nhập và cấu hình riêng trên máy
 .local/
