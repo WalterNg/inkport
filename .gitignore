@@ -1,0 +1,24 @@
+.bmad-loop/runs/
+.bmad-loop/cache/
+.bmad-loop/policy.toml
+_bmad/render/
+_bmad
+.agents
+
+# Thông tin đăng nhập và cấu hình riêng trên máy
+.local/
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Dependency và kết quả sinh tự động
+node_modules/
+dist/
+coverage/
+.cache/
+
+# Log và file của hệ điều hành
+*.log
+.DS_Store
+Thumbs.db

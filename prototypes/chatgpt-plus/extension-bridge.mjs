@@ -1,0 +1,101 @@
+import { randomBytes, createHash } from 'node:crypto';
+import { PublicError, equalSecret } from './auth.mjs';
+
+const extensionIdPattern = /^[a-p]{32}$/;
+const hash = value => createHash('sha256').update(value).digest('hex');
+
+export function validateTranslation(input) {
+  for (const [field, limit] of [['text', 30000], ['instructions', 8000], ['model', 200]]) {
+    if (typeof input?.[field] !== 'string' || !input[field].trim() || input[field].length > limit)
+      throw new PublicError(`Trường ${field} bị thiếu hoặc vượt giới hạn ${limit} ký tự.`);
+  }
+}
+
+export async function serveTranslation(res, connection, input) {
+  validateTranslation(input);
+  connection.authorize();
+  if (connection.busy) throw new PublicError('Một yêu cầu dịch đang chạy.', 409);
+  res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8' });
+  res.flushHeaders();
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  res.once('close', abort);
+  const emit = event => { if (!res.destroyed) res.write(JSON.stringify(event) + '\n'); };
+  try { await connection.translate(input, emit, controller.signal); }
+  catch (e) {
+    emit({ type: 'error', message: e instanceof PublicError ? e.message : 'Kết nối bị gián đoạn. Bản dịch có thể chưa đầy đủ.', code: e instanceof PublicError ? e.code : '' });
+  } finally { res.off('close', abort); if (!res.destroyed) res.end(); }
+}
+
+// Khóa cầu nối khác OAuth token; chỉ extension đã ghép được dùng.
+export class ExtensionBridge {
+  constructor(connection) { this.connection = connection; this.pendingCode = null; this.paired = null; }
+  async init() { this.paired = await this.connection.read('extension-pair.json'); }
+  createCode() {
+    this.pendingCode = { value: randomBytes(24).toString('base64url'), expiresAt: Date.now() + 10 * 60000, attempts: 0 };
+    return { code: this.pendingCode.value, expiresAt: this.pendingCode.expiresAt };
+  }
+  checkOrigin(req, extensionId) {
+    if (!extensionIdPattern.test(extensionId ?? '')) throw new PublicError('ID extension không hợp lệ.', 403);
+    const origin = req.headers.origin;
+    if (origin !== undefined && origin !== `chrome-extension://${extensionId}`)
+      throw new PublicError('Nguồn extension không hợp lệ.', 403);
+  }
+  cors(req, res, extensionId) {
+    if (req.headers.origin) {
+      this.checkOrigin(req, extensionId);
+      res.setHeader('Access-Control-Allow-Origin', req.headers.origin);
+      res.setHeader('Vary', 'Origin');
+    }
+  }
+  authorize(req) {
+    const id = req.headers['x-inkport-extension-id'];
+    this.checkOrigin(req, id);
+    const auth = req.headers.authorization;
+    const token = typeof auth === 'string' && auth.startsWith('Bearer ') ? auth.slice(7) : '';
+    if (!this.paired || this.paired.extensionId !== id || !token || token.length > 256 ||
+        !equalSecret(hash(token), this.paired.keyHash)) throw new PublicError('Extension chưa ghép nối hoặc khóa đã thay đổi. Hãy ghép lại trong cài đặt Inkport.', 401);
+    return id;
+  }
+  async handle(req, res, url, { body, send }) {
+    const paths = ['/extension/pair', '/extension/status', '/extension/models', '/extension/translate'];
+    if (!paths.includes(url.pathname)) throw new PublicError('Không tìm thấy chức năng extension.', 404);
+    if (req.method === 'OPTIONS') {
+      const id = /^chrome-extension:\/\/([a-p]{32})$/.exec(req.headers.origin ?? '')?.[1];
+      this.checkOrigin(req, id);
+      this.cors(req, res, id);
+      res.writeHead(204, { 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Inkport-Extension-Id', 'Access-Control-Max-Age': '600' });
+      res.end(); return;
+    }
+    if (req.method === 'POST' && url.pathname === '/extension/pair') {
+      const input = await body(req), id = input?.extensionId;
+      this.checkOrigin(req, id);
+      const headerId = req.headers['x-inkport-extension-id'];
+      if (headerId && headerId !== id) throw new PublicError('ID extension không khớp.', 403);
+      const p = this.pendingCode;
+      if (!p || p.expiresAt <= Date.now() || p.attempts >= 5 || !equalSecret(input?.code, p.value)) {
+        if (p) p.attempts++;
+        throw new PublicError('Mã ghép không đúng, đã dùng hoặc hết hạn. Tạo mã mới trong Inkport trên máy.', 403);
+      }
+      this.pendingCode = null;
+      const key = randomBytes(32).toString('base64url');
+      const paired = { extensionId: id, keyHash: hash(key) };
+      await this.connection.save('extension-pair.json', paired); this.paired = paired;
+      this.cors(req, res, id); send(res, 200, { key }); return;
+    }
+    const id = this.authorize(req);
+    this.cors(req, res, id);
+    if (req.method === 'GET' && url.pathname === '/extension/status') {
+      const { connected, enabled, expired, pending, busy, error } = this.connection.status();
+      send(res, 200, { connected, enabled, expired, pending, busy, error }); return;
+    }
+    if (req.method === 'GET' && url.pathname === '/extension/models') {
+      send(res, 200, { models: await this.connection.models() }); return;
+    }
+    if (req.method === 'POST' && url.pathname === '/extension/translate') {
+      await serveTranslation(res, this.connection, await body(req)); return;
+    }
+    throw new PublicError('Phương thức không được hỗ trợ.', 405);
+  }
+}

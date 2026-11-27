@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="vi">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Inkport · Thử kết nối Plus</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
+<body><main>
+  <header><span class="mark">Inkport</span><span class="badge">Bản thử nghiệm cục bộ</span></header>
+  <h1>Từ một đoạn gốc đến một bản dịch.</h1>
+  <p class="intro">Kết nối tài khoản ChatGPT, chọn model được cấp và thử prompt dịch của bạn.</p>
+  <section class="connection"><div><strong id="account">Chưa kết nối ChatGPT</strong><p id="connection-note">Dùng hạn mức gói ChatGPT nếu tài khoản và ứng dụng được cho phép.</p></div><button id="connect">Continue with ChatGPT</button></section>
+  <p id="notice" role="status" aria-live="polite"></p>
+  <section class="settings"><label>Model <select id="model" disabled><option value="">Kết nối để tải model</option></select></label><button id="reload" class="secondary" disabled>Tải lại model</button><a href="https://chatgpt.com/#settings/Usage" target="_blank" rel="noopener noreferrer">Quản lý hạn mức ↗</a></section>
+  <label for="prompt">Hướng dẫn dịch</label>
+  <textarea id="prompt" rows="4" maxlength="8000">Bạn là dịch giả truyện chữ Trung–Việt. Dịch đầy đủ nội dung sang tiếng Việt tự nhiên, giữ nguyên bố cục đoạn văn. Dùng tên Lâm An cho 林安, giữ nhất quán tên riêng và cách xưng hô. Chỉ xuất bản dịch, không thêm lời dẫn, giải thích hay câu kết.</textarea>
+  <div class="columns"><section><label for="source">Nội dung tiếng Trung</label><textarea id="source" rows="12" maxlength="30000">夜色渐深，林安推开书房的门。桌上的灯还亮着，一封没有署名的信压在旧书下面。
+
+他拆开信，只看了一行，便停住了。
+
+“明日清晨，到城南的桥边来。你要找的人，还活着。”
+
+窗外忽然传来脚步声。林安熄灭灯，握紧了手中的信。</textarea><small>Đoạn mẫu được viết cho thử nghiệm này; bạn có thể thay bằng nội dung của mình.</small></section>
+  <section><label for="output">Bản dịch tiếng Việt</label><textarea id="output" rows="12" readonly placeholder="Bản dịch sẽ xuất hiện tại đây."></textarea><small id="usage">Chưa gửi yêu cầu dịch.</small></section></div>
+  <footer><button id="translate" disabled>Dịch đoạn này</button><button id="copy" class="secondary" disabled>Sao chép bản dịch</button></footer>
+  <p class="privacy">Thông tin đăng nhập được giữ trong chương trình nền trên máy. Nội dung chỉ được gửi tới OpenAI khi bạn bấm Dịch. Bản thử nghiệm dừng khi gặp giới hạn; không có API key hoặc cơ chế tự mua thêm hạn mức.</p>
+  <section class="pairing"><h2>Dùng Inkport trên trang truyện</h2><p>Ghép extension một lần để dịch ngay trên trang đang đọc.</p><button id="pair-code" class="secondary">Tạo mã ghép extension</button><label for="pair-value">Mã ghép riêng cho máy này</label><input id="pair-value" readonly placeholder="Bấm tạo mã, rồi dán vào cài đặt extension"><button id="copy-pair" class="secondary" disabled>Sao chép mã</button><small id="pair-note">Mã dùng một lần trong 10 phút. Chỉ dán vào extension Inkport của bạn.</small><p><a href="/demo/chapter">Mở trang truyện mẫu để thử nhận diện và chỉnh vùng ↗</a></p></section>
+</main></body></html>

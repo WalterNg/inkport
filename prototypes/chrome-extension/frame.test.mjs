@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { Window } from 'happy-dom';
+import { workerHarness, tick } from './worker-harness.mjs';
+const source = {};
+for (const name of ['detector.js','region.js','content.js','panel.js','frame.js','fixtures/chapter.html']) source[name] = await readFile(new URL(name, import.meta.url),'utf8');
+async function until(check) { for(let i=0;i<60;i++){if(check())return;await tick();} assert.ok(check(),'Frame không đạt trạng thái mong đợi'); }
+function runtime(h, sender) {
+  return { getURL: h.chrome.runtime.getURL, connect({name}) {
+    let receive=()=>{};
+    const server=h.port(name,sender,event=>queueMicrotask(()=>receive(event)));
+    return { postMessage:event=>server.send(event), disconnect:()=>server.close(), onMessage:{addListener:fn=>receive=fn}, onDisconnect:{addListener() {}} };
+  } };
+}
+test('production content mounts only extension-origin frame, static highlight, and closes cleanly', async t => {
+  const h=workerHarness();
+  const page=new Window({url:'https://novel.example/chapter',settings:{disableIframePageLoading:true}});
+  t.after(()=>page.happyDOM.abort());
+  page.document.body.innerHTML=source['fixtures/chapter.html'];page.setInterval=()=>1;page.clearInterval=()=>{};
+  const highlights=new Map();Object.defineProperty(page.CSS,'highlights',{value:highlights});page.Highlight=class{};
+  page.chrome={runtime:runtime(h,{id:h.id,tab:{id:9},frameId:0,url:'https://novel.example/chapter'})};
+  ['detector.js','region.js','content.js'].forEach(name=>page.eval(source[name]));
+  await until(()=>page.document.querySelector('iframe[data-inkport]'));
+  const frame=page.document.querySelector('iframe[data-inkport]');
+  assert.equal(frame.src,h.chrome.runtime.getURL('panel.html'));assert.equal(page.document.querySelectorAll('textarea').length,0);
+  assert.equal(page.document.querySelectorAll('style[data-inkport]').length,0);
+  assert.equal(page.document.querySelectorAll('[data-inkport="mark"]').length,2);
+  page.__inkportClose();assert.equal(page.document.querySelectorAll('[data-inkport]').length,0);assert.equal(highlights.size,0);
+  await page.happyDOM.abort();
+});
+test('production frame handshake validates actual page region and returns translation to isolated UI', async t => {
+  const h=workerHarness(async url=>url.endsWith('/models')?Response.json({models:[{slug:'test',name:'Test'}]}):url.endsWith('/status')?Response.json({enabled:true}):new Response('{"type":"delta","text":"Bản dịch trong iframe"}\n{"type":"done"}\n'));
+  const page=new Window({url:'https://novel.example/chapter',settings:{disableIframePageLoading:true}});
+  t.after(()=>page.happyDOM.abort());
+  page.document.body.innerHTML=source['fixtures/chapter.html'];page.setInterval=()=>1;page.clearInterval=()=>{};
+  page.chrome={runtime:runtime(h,{id:h.id,tab:{id:9},frameId:0,url:'https://novel.example/chapter'})};
+  ['detector.js','region.js','content.js'].forEach(name=>page.eval(source[name]));
+  await until(()=>page.document.querySelector('iframe[data-inkport]'));
+  const ui=new Window({url:h.chrome.runtime.getURL('panel.html')});ui.setInterval=()=>1;ui.clearInterval=()=>{};
+  t.after(()=>ui.happyDOM.abort());
+  ui.Option=function(text,value){const o=ui.document.createElement('option');o.textContent=text;o.value=value;return o;};
+  ui.chrome={runtime:runtime(h,{id:h.id,tab:{id:9},frameId:1,url:h.chrome.runtime.getURL('panel.html')})};
+  ui.eval(source['panel.js']);ui.eval(source['frame.js']);
+  const $=id=>ui.document.querySelector('[data-inkport="panel"]').shadowRoot.getElementById(id);
+  await until(()=>$('source').value&& !$('translate').disabled);
+  const reviewed=$('source').value;assert.match(reviewed,/林月/);
+  $('translate').click();await tick();assert.ok(!h.calls.some(([url])=>url.endsWith('/translate')));
+  // Gọi handler với event tin cậy mô phỏng; Chrome tạo thuộc tính này cho thao tác thật.
+  $('translate').onclick({isTrusted:true});await until(()=>$('notice').textContent.includes('hoàn chỉnh'));
+  assert.equal($('output').value,'Bản dịch trong iframe');
+  const sent=JSON.parse(h.calls.find(([url])=>url.endsWith('/translate'))[1].body);assert.equal(sent.text,reviewed);
+  ui.__inkportClose();await until(()=>page.document.querySelectorAll('[data-inkport]').length===0);
+  await page.happyDOM.abort();await ui.happyDOM.abort();
+});

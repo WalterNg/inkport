@@ -1,0 +1,154 @@
+const BACKEND = 'http://127.0.0.1:1455';
+const storageReady = chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
+const optionsURL = chrome.runtime.getURL('options.html');
+const panelURL = chrome.runtime.getURL('panel.html');
+const pages = new Map();
+let saveQueue = Promise.resolve();
+const safePage = sender => sender?.id === chrome.runtime.id && sender.frameId === 0 && Number.isInteger(sender.tab?.id) && /^https?:\/\//.test(sender.url || '');
+const safeFrame = sender => sender?.id === chrome.runtime.id && sender.url === panelURL && (sender.origin === undefined || sender.origin === `chrome-extension://${chrome.runtime.id}`) && Number.isInteger(sender.tab?.id) && sender.frameId > 0;
+const failure = (e, operation, requestId) => ({ type: 'error', operation, requestId,
+  message: e.name === 'AbortError' ? 'Đã hủy. Bản dịch chưa hoàn tất.' : e.message || 'Không thể kết nối Inkport. Hãy chạy chương trình nền và ghép lại.', code: e.code || '' });
+function post(port, event) { try { port?.postMessage(event); return true; } catch { return false; } }
+async function call(path, body, signal) {
+  await storageReady;
+  const { pairingKey } = await chrome.storage.local.get('pairingKey');
+  if (!pairingKey) throw Error('Chưa ghép nối. Mở Tùy chọn Inkport để nhập mã từ chương trình nền.');
+  let response;
+  try { response = await fetch(BACKEND + path, { method: body === undefined ? 'GET' : 'POST',
+    signal: signal || AbortSignal.timeout(30000), redirect: 'error',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${pairingKey}`, 'X-Inkport-Extension-Id': chrome.runtime.id },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }) }); }
+  catch (e) { if (e.name === 'AbortError') throw e; throw Error('Chương trình nền không chạy hoặc mất kết nối. Mở http://127.0.0.1:1455 rồi thử lại.'); }
+  if (!response.ok) {
+    let result = {}; try { result = await response.json(); } catch {}
+    const error = Error(result.error || `Kết nối trả HTTP ${response.status}. Hãy kiểm tra ghép nối và đăng nhập.`); error.code = result.code; throw error;
+  }
+  return response;
+}
+async function promptCollection() {
+  await storageReady; const { prompts } = await chrome.storage.local.get('prompts');
+  return prompts && typeof prompts === 'object' && !Array.isArray(prompts) ? prompts : {};
+}
+function savePrompt(name, prompt) {
+  if (typeof name !== 'string' || !name.trim() || name.length > 120 || typeof prompt !== 'string' || !prompt.trim() || prompt.length > 8000) return Promise.reject(Error('Tên bộ hoặc prompt không hợp lệ.'));
+  const job = saveQueue.catch(() => {}).then(async () => {
+    const prompts = await promptCollection(); await chrome.storage.local.set({ prompts: { ...prompts, [name.trim()]: prompt } });
+  });
+  saveQueue = job; return job;
+}
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (sender?.id !== chrome.runtime.id || sender.url !== optionsURL || message?.type !== 'pair') return;
+  (async () => {
+    await storageReady;
+    if (typeof message.code !== 'string' || !message.code.trim() || message.code.length > 200) throw Error('Mã ghép không hợp lệ.');
+    const response = await fetch(BACKEND + '/extension/pair', { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30000), headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: message.code.trim(), extensionId: chrome.runtime.id }) });
+    const result = await response.json(); if (!response.ok || typeof result.key !== 'string' || !result.key) throw Error(result.error || 'Không ghép được.');
+    await chrome.storage.local.set({ pairingKey: result.key }); return { ok: true };
+  })().then(reply, e => reply({ error: e.message || 'Không kết nối được chương trình nền.' }));
+  return true;
+});
+function dispose(record) {
+  if (record.closed) return;
+  record.closed = true; record.controller?.abort(); record.validation?.reject(Error('Trang đã đóng.'));
+  clearInterval(record.timer);
+  if (pages.get(record.tabId) === record) pages.delete(record.tabId);
+  post(record.page, { type: 'close' });
+  try { record.ui?.disconnect(); } catch {}
+  try { record.page.disconnect(); } catch {}
+}
+function validateRegion(record, requestId, signal) {
+  return new Promise((resolve, reject) => {
+    const cleanup = () => { clearTimeout(timer); signal.removeEventListener('abort', abort); record.validation = null; };
+    const abort = () => { cleanup(); reject(Object.assign(Error('Đã hủy.'), { name: 'AbortError' })); };
+    const timer = setTimeout(() => { cleanup(); reject(Error('Không xác minh được vùng gốc. Đóng và mở lại Inkport.')); }, 5000);
+    record.validation = { requestId, resolve(value) { cleanup(); resolve(value); }, reject(error) { cleanup(); reject(error); } };
+    signal.addEventListener('abort', abort, { once: true });
+    if (signal.aborted) { abort(); return; }
+    if (!post(record.page, { type: 'validate', requestId })) { cleanup(); reject(Error('Trang nguồn mất kết nối.')); }
+  });
+}
+async function translate(record, message) {
+  // Một request bị từ chối không được xóa controller thuộc request khác.
+  if (record.controller) { post(record.ui, failure(Error('Một bản dịch đang chạy.'), 'translate', message.requestId)); return; }
+  const own = new AbortController(); record.controller = own;
+  const send = event => { if (!record.closed) post(record.ui, { ...event, operation: 'translate', requestId: message.requestId }); };
+  try {
+    const input = message.input;
+    for (const [key, limit] of [['text', 30000], ['instructions', 8000], ['model', 200]])
+      if (typeof input?.[key] !== 'string' || !input[key].trim() || input[key].length > limit) throw Error('Nội dung, prompt hoặc model không hợp lệ.');
+    const fresh = await validateRegion(record, message.requestId, own.signal);
+    if (!fresh.valid || fresh.text !== input.text) throw Error('Vùng gốc đã thay đổi. Hãy nhận diện và kiểm tra lại trước khi dịch.');
+    const response = await call('/extension/translate', input, own.signal);
+    const reader = response.body.getReader(), decoder = new TextDecoder(); let buffer = '', completed = false;
+    try {
+      while (true) {
+        const chunk = await reader.read(); buffer += chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream: true });
+        let at;
+        while ((at = buffer.indexOf('\n')) >= 0) {
+          const line = buffer.slice(0, at); buffer = buffer.slice(at + 1); if (!line.trim()) continue;
+          const event = JSON.parse(line);
+          if (event.type === 'delta') send({ type: 'delta', text: String(event.text || '') });
+          if (event.type === 'error') throw Error(event.message || 'Lỗi dịch.');
+          if (event.type === 'done') { completed = true; send({ type: 'done', usage: event.usage }); return; }
+        }
+        if (buffer.length > 2000000) throw Error('Khung dữ liệu vượt giới hạn.');
+        if (chunk.done) break;
+      }
+      if (!completed) throw Error('Luồng kết thúc sớm; bản dịch chưa hoàn tất.');
+    } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
+  } catch (e) { send(failure(e, 'translate', message.requestId)); }
+  finally { if (record.controller === own) record.controller = null; }
+}
+chrome.runtime.onConnect.addListener(port => {
+  if (port.name === 'inkport-page' && safePage(port.sender)) {
+    const tabId = port.sender.tab.id;
+    if (pages.has(tabId)) dispose(pages.get(tabId));
+    const record = { tabId, page: port, ui: null, closed: false, controller: null, validation: null, lastBeat: Date.now(), region: null };
+    pages.set(tabId, record);
+    record.timer = setInterval(() => { if (Date.now() - record.lastBeat > 45000) dispose(record); }, 15000);
+    port.onDisconnect.addListener(() => dispose(record));
+    port.onMessage.addListener(message => {
+      if (record.closed || !message) return;
+      if (message.type === 'heartbeat') { record.lastBeat = Date.now(); post(record.ui, { type: 'heartbeat' }); }
+      if (message.type === 'region' || message.type === 'validated') {
+        const region = { type: 'region', text: typeof message.text === 'string' ? message.text : '', count: Number(message.count) || 0,
+          valid: message.valid === true, message: typeof message.message === 'string' ? message.message : '', error: Boolean(message.error) };
+        record.region = region;
+        if (message.type === 'validated' && record.validation?.requestId === message.requestId) record.validation.resolve(region);
+        else if (message.type === 'region') { post(record.ui, region); if (!region.valid) record.controller?.abort(); }
+      }
+      if (message.type === 'close') dispose(record);
+    });
+    post(port, { type: 'pageReady' }); return;
+  }
+  if (port.name !== 'inkport-ui' || !safeFrame(port.sender)) { port.disconnect(); return; }
+  const record = pages.get(port.sender.tab.id);
+  if (!record || record.closed || record.ui) { port.disconnect(); return; }
+  record.ui = port;
+  post(record.page, { type: 'uiReady' });
+  port.onDisconnect.addListener(() => dispose(record));
+  port.onMessage.addListener(async message => {
+    if (record.closed || !message || typeof message.type !== 'string') return;
+    const { type, requestId } = message;
+    try {
+      if (type === 'heartbeat') { record.lastBeat = Date.now(); post(port, { type: 'heartbeat' }); return; }
+      if (type === 'cancel') { record.controller?.abort(); return; }
+      if (type === 'close') { dispose(record); return; }
+      if (type === 'layout') { post(record.page, { type: 'layout', collapsed: message.collapsed === true }); return; }
+      if (type === 'regionCommand' && ['detect','start','end','selection'].includes(message.command)) { post(record.page, { type: 'regionCommand', command: message.command }); return; }
+      if (type === 'regionGet') { if (record.region) post(port, record.region); else post(record.page, { type: 'regionCommand', command: 'detect' }); return; }
+      if (type === 'promptsGet') { post(port, { type: 'prompts', requestId, prompts: await promptCollection() }); return; }
+      if (type === 'promptSave') { await savePrompt(message.name, message.prompt); post(port, { type: 'saved', requestId }); return; }
+      if (type === 'status' || type === 'models') { post(port, { type, requestId, ...await (await call('/extension/' + type)).json() }); return; }
+      if (type === 'translate') await translate(record, message);
+    } catch (e) { if (!record.closed) post(port, failure(e, type, requestId)); }
+  });
+});
+chrome.action.onClicked.addListener(async tab => {
+  if (!tab.id || !/^https?:\/\//.test(tab.url || '')) { await chrome.runtime.openOptionsPage(); return; }
+  try {
+    await chrome.scripting.insertCSS({ target: { tabId: tab.id }, files: ['highlight.css'] });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['detector.js', 'region.js', 'content.js'] });
+  } catch { await chrome.runtime.openOptionsPage(); }
+});

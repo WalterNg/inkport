@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "Inkport · Dịch chương tại chỗ",
+  "version": "0.1.0",
+  "description": "Nhận diện chương, kiểm tra vùng và dịch bằng kết nối ChatGPT của Inkport.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:1455/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Mở Inkport trên trang này"
+  },
+  "options_page": "options.html",
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "panel.html"
+      ],
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ]
+    }
+  ],
+  "minimum_chrome_version": "124"
+}
