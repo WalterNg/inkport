@@ -70,3 +70,42 @@ test('closed details include only visible summary, open details include prose', 
   doc.querySelector('details').open = true;
   assert.equal(D.snapshot(D.blocks()).text.includes('隐藏的故事'), true);
 });
+
+test('Qidian: số bình luận không lọt vào nguồn và cập nhật UI không làm vùng mất hiệu lực', () => {
+  const { D, doc } = setup('<main id="c-123" class="content" data-type="cjk"><p><span class="content-text">第一段正文。</span><span class="review"><span class="review-count">6</span></span></p><p><span class="content-text">第二段正文。</span></p></main>');
+  const snapshot = D.snapshot(D.blocks());
+  assert.equal(snapshot.text, '第一段正文。\n\n第二段正文。');
+  doc.querySelector('.review-count').textContent='7';
+  doc.querySelector('p').insertAdjacentHTML('beforeend','<span class="review"><span>评论<br>新评论</span></span>');
+  assert.equal(snapshot.valid(),true);
+  doc.querySelector('.content-text').firstChild.textContent+='真实修改';
+  assert.equal(snapshot.valid(),false);
+});
+test('UI bị loại ở giữa các đoạn không làm snapshot sai khi cập nhật; chèn đoạn thật vẫn bị chặn', () => {
+  const { D, doc } = setup('<article><p>第一段正文。</p><aside>旧提示</aside><p>第二段正文。</p></article>');
+  const snapshot=D.snapshot(D.blocks());doc.querySelector('aside').innerHTML='<span>新提示</span><br>';
+  assert.equal(snapshot.valid(),true);
+  doc.querySelector('aside').insertAdjacentHTML('afterend','<p>新正文。</p>');assert.equal(snapshot.valid(),false);
+});
+test('Lớp review ngoài container Qidian không loại nhầm nội dung truyện', () => {
+  const { D } = setup('<article><p class="review">这是正文，不能删除。</p><p>下一段。</p></article>');
+  assert.match(D.snapshot(D.blocks()).text,/这是正文/);
+});
+
+
+test('BR của tooltip/bình luận giữa hai text node không thay xuống dòng truyện', () => {
+  const {D,doc}=setup('<main id="c-1" class="content" data-type="cjk"><p>正文<span class="review">提示<br>评论</span><em>继续。</em></p><p>下一段。</p></main>');
+  const snap=D.snapshot(D.blocks());assert.equal(snap.text,'正文继续。\n\n下一段。');
+  doc.querySelector('.review').append(doc.createElement('br'));assert.equal(snap.valid(),true);
+  doc.querySelector('em').before(doc.createElement('br'));assert.equal(snap.valid(),false);
+});
+
+
+test('Xác minh vùng nhỏ không đọc style của hàng nghìn đoạn bên ngoài', () => {
+  const {D,doc,window}=setup('<article><p id="first">第一段。</p><p id="last">第二段。</p>'+Array.from({length:1000},(_,i)=>`<p class="outside">Đoạn ngoài ${i}.</p>`).join('')+'</article>');
+  const snap=D.snapshot(D.blocks().slice(0,2));
+  const style=window.getComputedStyle.bind(window);let outside=0;
+  window.getComputedStyle=el=>{if(el.matches('.outside'))outside++;return style(el);};
+  assert.equal(snap.valid(),true);assert.equal(outside,0);
+  doc.getElementById('first').insertAdjacentHTML('afterend','<p>新正文。</p>');assert.equal(snap.valid(),false);
+});

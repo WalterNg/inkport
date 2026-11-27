@@ -1,6 +1,6 @@
 (() => {
   if (globalThis.InkportDetector) return;
-  const excluded = 'script,style,noscript,nav,header,footer,aside,form,button,textarea,input,select,iframe,canvas,[hidden],[aria-hidden="true"],[data-inkport],.ad,.ads,.advertisement,[role="navigation"]';
+  const excluded = 'script,style,noscript,nav,header,footer,aside,form,button,textarea,input,select,iframe,canvas,[hidden],[aria-hidden="true"],[data-inkport],.ad,.ads,.advertisement,[role="navigation"],main.content[data-type="cjk"][id^="c-"] .review';
   function visible(node) {
     for (let el = node; el; el = el.parentElement) {
       if (el.matches(excluded)) return false;
@@ -10,12 +10,18 @@
     }
     return true;
   }
-  function breakCount(range) { return range.cloneContents().querySelectorAll('br').length; }
+  function breakCount(range) {
+    const root = range.commonAncestorContainer;
+    if (root.nodeType !== 1) return 0;
+    return Array.from(root.querySelectorAll('br')).filter(br => range.intersectsNode(br) && visible(br)).length;
+  }
   function normalize(text) { return text.replace(/\u00a0/g, ' ').replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim(); }
-  function blocks(root = document.body) {
+  function blocks(root = document.body, interval) {
     const doc = root.ownerDocument;
     const walker = doc.createTreeWalker(root, 4); let textNode; const pieces = [];
+    if (interval?.first && interval.first !== root) walker.currentNode = interval.first;
     while ((textNode = walker.nextNode())) {
+      if (interval?.last && !interval.last.contains(textNode) && (interval.last.compareDocumentPosition(textNode) & 4)) break;
       const parent = textNode.parentElement; if (!parent || !visible(parent) || !textNode.textContent.length) continue;
       let block = parent.closest('p,div,article,section,blockquote,li,h1,h2,h3,td') || parent;
       // A leaf div can use BRs; child paragraph text is assigned to its own block, never its ancestor.
@@ -27,7 +33,7 @@
         let separator = '';
         if (i) {
           const between = doc.createRange(); between.setStartAfter(nodes[i - 1]); between.setEndBefore(node);
-          const breaks = between.cloneContents().querySelectorAll('br').length; separator = breaks ? '\n'.repeat(Math.min(breaks, 2)) : '';
+          const breaks = breakCount(between); separator = breaks ? '\n'.repeat(Math.min(breaks, 2)) : '';
         }
         return separator + node.textContent;
       }).join(''));
@@ -59,13 +65,25 @@
     return { blocks: selected, confident: length >= 200 };
   }
   function snapshot(list, text) {
-    const boundary = list.length ? list[0].element.ownerDocument.createRange() : null;
-    if (boundary) { boundary.setStart(list[0].nodes[0], 0); const last = list.at(-1).nodes.at(-1); boundary.setEnd(last, last.length); }
-    const boundaryText = boundary?.toString(), boundaryBreaks = boundary ? breakCount(boundary) : 0;
     const nodes = list.flatMap(b => b.nodes).map(node => ({ node, text: node.textContent }));
+    let root = list[0]?.element;
+    while (root && !root.contains(list.at(-1).element)) root = root.parentElement;
     return { blocks: list, nodes, text: text ?? list.map(b => b.text).join('\n\n'),
-      valid() { return nodes.length > 0 && boundary.toString() === boundaryText && breakCount(boundary) === boundaryBreaks && nodes.every(({node, text}) => node.isConnected && node.textContent === text && visible(node.parentElement)) && list.every(block => block.element.textContent === block.elementText && block.nodes.every((node, i) => node.textContent === block.originals[i])) && nodes.every(({node}, i) => !i || Boolean(nodes[i - 1].node.compareDocumentPosition(node) & 4)); } };
+      valid() {
+        if (!root?.isConnected || !nodes.length || !nodes.every(({node, text}) => node.isConnected && node.textContent === text)) return false;
+        // So đúng các đoạn đủ điều kiện lấy nguồn; tooltip/bình luận bị loại không phải thay đổi truyện.
+        const latest = blocks(root, { first: list[0].element, last: list.at(-1).element });
+        const first = latest.findIndex(block => block.nodes.includes(nodes[0].node));
+        const last = latest.findIndex(block => block.nodes.includes(nodes.at(-1).node));
+        if (first < 0 || last < first || last - first + 1 !== list.length) return false;
+        return list.every((block, i) => {
+          const next = latest[first + i];
+          return next.element === block.element && next.text === block.text && next.nodes.length === block.nodes.length &&
+            next.nodes.every((node, j) => node === block.nodes[j] && node.textContent === block.originals[j]);
+        });
+      } };
   }
+
   function fromSelection(selection, root = document.body) {
     if (!selection?.rangeCount || selection.isCollapsed) throw Error('Hãy bôi đen đoạn chương trên trang trước.');
     const range = selection.getRangeAt(0);

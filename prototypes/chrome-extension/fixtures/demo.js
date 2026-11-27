@@ -35,4 +35,13 @@
   document.getElementById('open').onclick = () => { if (globalThis.__inkportClose) globalThis.__inkportClose(); globalThis.InkportPanel(transport()); };
   document.getElementById('rerender').onclick = () => { const chapter = document.getElementById('chapter'); const replacement = chapter.cloneNode(true); replacement.querySelector('p').textContent += ' Đây là DOM mới, vùng cũ phải bị từ chối.'; chapter.replaceWith(replacement); };
   document.getElementById('mode').onchange = () => { if (globalThis.__inkportClose) globalThis.__inkportClose(); globalThis.InkportPanel(transport()); };
+  let reviews = 0;
+  document.addEventListener('pointermove', event => {
+    if (!document.getElementById('dynamic-reviews').checked) return;
+    const paragraph = document.elementsFromPoint(event.clientX, event.clientY).map(el => el.closest('#chapter p:not([hidden])')).find(Boolean);
+    if (!paragraph) return;
+    let review = paragraph.querySelector('.review');
+    if (!review) { review = document.createElement('span'); review.className = 'review'; review.style.cssText = 'font:12px system-ui;color:#888;padding:3px'; paragraph.append(review); }
+    review.textContent = ` [${++reviews}]`;
+  }, true);
 })();

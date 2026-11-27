@@ -112,3 +112,20 @@ test('Pointermove được gộp mỗi frame; tự cuộn dùng khung đọc g�
   assert.equal(hitTests,0);s.frame();assert.equal(hitTests,1);assert.ok(scrolls[0][1]>0);assert.equal(s.scrolls.length,0);
   s.pointer(s.w.document,'pointercancel');assert.equal(s.frames.size,0);
 });
+
+test('Qidian: thêm và đổi bộ đếm bình luận khi kéo không xóa mốc; nội dung thật đổi vẫn bị chặn', async t => {
+  const s=setup(t),main=s.w.document.querySelector('main');
+  main.id='c-fixture';main.className='content';main.dataset.type='cjk';
+  s.region.command('detect');s.pointer(s.handle('start'),'pointerdown');
+  s.paragraphs[0].insertAdjacentHTML('beforeend','<span class="review"><span class="review-count">6</span></span>');
+  await new Promise(r=>setTimeout(r,5));assert.ok(s.handle('start'));assert.equal(s.frames.size,1);
+  s.target(s.paragraphs[2]);s.pointer(s.w.document,'pointermove');s.frame();
+  s.paragraphs[2].insertAdjacentHTML('beforeend','<span class="review"><span class="review-count">COMMENT_SENTINEL_123</span></span>');
+  s.paragraphs[0].querySelector('.review-count').textContent='7';
+  await new Promise(r=>setTimeout(r,5));s.pointer(s.w.document,'pointerup');
+  assert.equal(s.state().valid,true);assert.ok(s.handle('start'));assert.equal(s.changes.some(e=>e.message?.includes('vùng cũ')),false);
+  assert.equal(s.state().text.includes('COMMENT_SENTINEL_123'),false);
+  assert.ok(s.state().text.startsWith(s.paragraphs[2].firstChild.textContent));
+  s.paragraphs[2].firstChild.textContent+=' 正文改变';await new Promise(r=>setTimeout(r,5));
+  assert.equal(s.state().valid,false);assert.equal(s.handle('start'),null);
+});
