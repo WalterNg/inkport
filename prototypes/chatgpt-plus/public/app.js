@@ -2,9 +2,9 @@ const $ = id => document.getElementById(id);
 let state = {}, translating = false, loadingModels = false;
 function notice(message, error = false) { $('notice').textContent = message; $('notice').className = error ? 'error' : ''; }
 function controls() {
-  const ready = state.enabled && !state.expired && !translating;
+  const ready = state.enabled && !state.expired && !state.retryable && !translating;
   $('translate').disabled = !ready || !$('model').value || loadingModels;
-  $('reload').disabled = !ready || loadingModels;
+  $('reload').disabled = (!ready && !state.retryable) || translating || loadingModels;
   $('model').disabled = !ready || loadingModels;
   $('connect').disabled = translating;
   $('copy').disabled = translating || !$('output').value;
@@ -16,14 +16,17 @@ async function api(path, data) {
   return result;
 }
 async function status() {
+  const wasRetryable = state.retryable;
   state = await api('/api/status');
   $('account').textContent = state.connected ? `Đã kết nối${state.email ? ': ' + state.email : ''}` : 'Chưa kết nối ChatGPT';
   $('connection-note').textContent = !state.connected ? 'Dùng hạn mức gói ChatGPT nếu tài khoản và ứng dụng được cho phép.' :
+    state.retryable ? 'Tạm thời chưa gia hạn được phiên. Kiểm tra mạng, chờ 30 giây rồi bấm Tải lại model.' :
     state.expired ? 'Phiên đã hết hạn. Bấm kết nối lại để tiếp tục.' :
     state.enabled ? 'Đã được cấp quyền dùng hạn mức ChatGPT. Yêu cầu dịch thực tế sẽ xác minh quyền model.' :
     'Đăng nhập thành công nhưng chưa được cấp quyền dùng hạn mức ChatGPT.';
   $('connect').textContent = state.connected ? 'Kết nối lại ChatGPT' : 'Continue with ChatGPT';
   if (state.error) notice(state.error, true);
+  else if (wasRetryable) notice('Đã gia hạn phiên ChatGPT. Bạn có thể tiếp tục dịch.');
   controls();
 }
 async function models() {
@@ -40,7 +43,12 @@ $('connect').onclick = async () => {
   try { const { url } = await api('/api/connect', {}); window.location.assign(url); }
   catch (e) { notice(e.message, true); controls(); }
 };
-$('reload').onclick = () => models().catch(e => notice(e.message, true));
+$('reload').onclick = async () => {
+  loadingModels = true; controls();
+  try { await status(); if (state.enabled && !state.expired && !state.retryable) await models(); }
+  catch (e) { notice(e.message, true); }
+  finally { loadingModels = false; controls(); }
+};
 $('model').onchange = controls;
 $('translate').onclick = async () => {
   if (translating) return;

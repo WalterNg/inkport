@@ -19,7 +19,8 @@ Luồng này dùng OAuth **Sign in with ChatGPT → ChatGPT plan usage → Respo
 - Tài khoản và ứng dụng phải được OpenAI cấp quyền `chatgpt.tokens.use.direct`; đăng nhập được chưa đồng nghĩa gọi dịch được. Plus không bảo đảm quyền cho mọi client riêng tư.
 - Không cấu hình API key, chuyển đường thanh toán hay tự mua credit. Khi bị từ chối/quá hạn mức, hiển thị lỗi và dừng. Hạn mức của subscription vẫn áp dụng.
 - Kết quả chỉ được đánh dấu hoàn tất khi nhận sự kiện `response.completed`. Đoạn mẫu là văn bản viết riêng cho thử nghiệm.
-- Bản thử này yêu cầu kết nối lại khi access token hết hạn; chưa triển khai tự làm mới token, nhiều tài khoản hay lịch sử bản dịch.
+- Tự gia hạn access token khi còn dưới 30 giây hoặc đã hết hạn, lúc mở bảng, tải model hoặc bắt đầu dịch. Không cần đăng nhập lại khi refresh token còn hợp lệ. Token xoay vòng được lưu lại; các tab dùng chung một yêu cầu gia hạn. Không có timer gia hạn lúc bỏ máy và không tự gửi lại lượt dịch. Chưa hỗ trợ nhiều tài khoản hay lịch sử bản dịch.
+- Lỗi mạng khi gia hạn: giữ phiên, chờ 30 giây rồi bấm **Tải lại model** trên trang này hoặc **Kết nối lại** trong extension. Nếu refresh token bị thu hồi/hết hiệu lực, bấm **Kết nối lại ChatGPT** để đăng nhập lại. Gia hạn không tăng hạn mức Plus.
 - Thông tin kết nối được lưu trong `.local/connection.json` (quyền `0600`); thư mục `.local` có quyền `0700`. Không chia sẻ, đưa vào Git hay đính kèm file này. Token không trả cho giao diện và không ghi log.
 - Muốn thu hồi kết nối, vào ChatGPT Settings để ngắt quyền của Inkport. Đóng chương trình và xóa file `.local/connection.json` nếu muốn bỏ bản lưu trên máy. `host.json` chỉ chứa định danh cài đặt, không phải mật khẩu.
 - Nội dung dịch được gửi tới OpenAI. Bản dịch/prompt không lưu vào file. Máy chủ luôn yêu cầu `store: false`, `stream: true`; điều này không phải cam kết miễn mọi lưu giữ dữ liệu theo chính sách dịch vụ.
@@ -28,7 +29,7 @@ Luồng này dùng OAuth **Sign in with ChatGPT → ChatGPT plan usage → Respo
 ## Kiểm tra
 
 ```sh
-node --test prototype.test.mjs
+node --test *.test.mjs
 ```
 
 Kiểm thử dùng chữ ký và phản hồi giả lập, không dùng tài khoản thật hay hạn mức Plus. Cần một lượt đăng nhập và dịch thực tế để xác nhận quyền/khả năng hoạt động; kiểm thử giả lập không chứng minh điều đó.

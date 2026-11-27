@@ -13,18 +13,21 @@ export function validateTranslation(input) {
 
 export async function serveTranslation(res, connection, input) {
   validateTranslation(input);
-  connection.authorize();
-  if (connection.busy) throw new PublicError('Một yêu cầu dịch đang chạy.', 409);
-  res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8' });
-  res.flushHeaders();
   const controller = new AbortController();
   const abort = () => controller.abort();
   res.once('close', abort);
   const emit = event => { if (!res.destroyed) res.write(JSON.stringify(event) + '\n'); };
-  try { await connection.translate(input, emit, controller.signal); }
-  catch (e) {
+  try {
+    await connection.ensureSession();
+    controller.signal.throwIfAborted();
+    if (connection.busy) throw new PublicError('Một yêu cầu dịch đang chạy.', 409);
+    res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8' });
+    res.flushHeaders();
+    await connection.translate(input, emit, controller.signal);
+  } catch (e) {
+    if (!res.headersSent) throw e;
     emit({ type: 'error', message: e instanceof PublicError ? e.message : 'Kết nối bị gián đoạn. Bản dịch có thể chưa đầy đủ.', code: e instanceof PublicError ? e.code : '' });
-  } finally { res.off('close', abort); if (!res.destroyed) res.end(); }
+  } finally { res.off('close', abort); if (res.headersSent && !res.destroyed) res.end(); }
 }
 
 // Khóa cầu nối khác OAuth token; chỉ extension đã ghép được dùng.
@@ -87,7 +90,9 @@ export class ExtensionBridge {
     const id = this.authorize(req);
     this.cors(req, res, id);
     if (req.method === 'GET' && url.pathname === '/extension/status') {
-      const { connected, enabled, expired, pending, busy, error } = this.connection.status();
+      const status = await this.connection.sessionStatus();
+      if (status.retryable) throw new PublicError(status.error, 503, 'session_refresh_failed');
+      const { connected, enabled, expired, pending, busy, error } = status;
       send(res, 200, { connected, enabled, expired, pending, busy, error }); return;
     }
     if (req.method === 'GET' && url.pathname === '/extension/models') {

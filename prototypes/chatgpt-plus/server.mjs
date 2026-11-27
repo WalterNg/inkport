@@ -73,7 +73,7 @@ export async function createPrototype({ port = 1455, dataDir = join(root, '.loca
       const cookie = req.headers.cookie?.split(';').map(v => v.trim()).find(v => v.startsWith('inkport_session='))?.slice(16);
       if (!equalSecret(cookie, session)) throw new PublicError('Hãy mở trang Inkport để bắt đầu phiên.', 403);
       if (req.method !== 'GET' && req.headers.origin !== origin) throw new PublicError('Nguồn yêu cầu không hợp lệ.', 403);
-      if (req.method === 'GET' && url.pathname === '/api/status') { send(res, 200, connection.status()); return; }
+      if (req.method === 'GET' && url.pathname === '/api/status') { send(res, 200, await connection.sessionStatus()); return; }
       if (req.method === 'POST' && url.pathname === '/api/connect') {
         await body(req); send(res, 200, { url: connection.begin() }); return;
       }
