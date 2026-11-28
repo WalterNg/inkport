@@ -5,6 +5,7 @@ _bmad/render/
 _bmad
 .agents
 .codex
+.vscode
 
 # Thông tin đăng nhập và cấu hình riêng trên máy
 .local/
