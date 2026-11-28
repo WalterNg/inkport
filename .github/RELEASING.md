@@ -4,6 +4,8 @@ Workflow `release.yml` thay workflow build cũ, dùng GitHub Actions để build
 
 ## Tạo bản phát hành
 
+Bản sửa `0.2.1` đã được chuẩn bị sẵn trong source: bỏ qua bước đổi phiên bản dưới đây khi phát hành bản này, chỉ chạy test, push commit rồi tạo tag `v0.2.1`.
+
 1. Cập nhật phiên bản ứng dụng bằng `npm version 0.2.1 --no-git-tag-version` tại gốc repo (thay `0.2.1` bằng phiên bản muốn phát hành). Nếu thay đổi extension, cập nhật cả `apps/extension/manifest.json` và `apps/extension/package.json`, rồi chạy `npm install --package-lock-only`. Root `package.json` quyết định phiên bản bộ cài; extension có số phiên bản riêng.
 2. Chạy `npm test`, commit thay đổi và push nhánh lên GitHub.
 3. Tạo và push tag khớp chính xác với version trong root `package.json`:
@@ -13,7 +15,7 @@ Workflow `release.yml` thay workflow build cũ, dùng GitHub Actions để build
    git push origin v0.2.1
    ```
 
-   Với bản đầu tiên hiện có version `0.2.0`, dùng `v0.2.0` sau khi đã push commit chứa workflow này.
+   Root hiện có version `0.2.1`, dùng tag `v0.2.1` sau khi đã push commit chứa bản sửa build. Tag `v0.2.0` từng build lỗi; chạy lại tag cũ vẫn dùng mã nguồn cũ, nên cần tag phiên bản mới.
 
 4. Mở **Actions → Build and release InkPort** để theo dõi. Workflow kiểm tra tag, chạy test và smoke test, build Windows x64/macOS arm64/macOS x64, rồi kiểm allowlist của gói.
 5. Khi cả ba bản build đạt, job publish kiểm đủ bốn file tải, tạo checksum SHA-256, tải chúng lên draft Release rồi công bố. Các nút README tự dùng bản có số phiên bản cao nhất mà không cần sửa link; một bản cũ build xong muộn sẽ không thay thế Latest của bản mới hơn.
