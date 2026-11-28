@@ -16,7 +16,7 @@ function setup(t, { trusted = false, panel = false } = {}) {
   const mounted = panel ? w.InkportPanel({ send: m => sent.push(m), onMessage: fn => { receive = fn; }, close() {} }) : null;
   const region = mounted ? null : w.InkportRegion({ trusted });
   if (region) { region.onChange(event => changes.push(event)); region.command('detect'); }
-  else { receive({type:'status',enabled:true}); receive({type:'models',models:[{slug:'test',name:'Test'}]}); }
+  else { receive({type:'prompts',prompts:{}}); receive({type:'status',enabled:true}); receive({type:'models',models:[{slug:'test',name:'Test'}]}); }
   const root = mounted?.host.shadowRoot;
   t.after(() => mounted ? mounted.close() : region.close());
   let target = w.document.querySelector('#chapter p');

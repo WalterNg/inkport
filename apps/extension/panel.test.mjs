@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { Window } from 'happy-dom';
 const files = await Promise.all(['detector.js', 'region.js', 'panel.js', 'fixtures/chapter.html'].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
-function setup({ production = false } = {}) {
+function setup({ production = false, loadPrompts = true } = {}) {
   const window = new Window({ url: 'https://novel.example' });
   window.Option = function(text, value) { const option = window.document.createElement('option'); option.textContent = text; option.value = value; return option; };
   window.document.body.innerHTML = files[3]; window.setInterval = () => 1; window.clearInterval = () => {};
@@ -11,6 +11,7 @@ function setup({ production = false } = {}) {
   const region = window.InkportRegion();
   let receive; const messages = []; const mounted = window.InkportPanel({ send: message => messages.push(message), onMessage(fn) { receive = fn; }, close() {} }, { production, region });
   const $ = id => mounted.host.shadowRoot.getElementById(id);
+  if (loadPrompts) receive({ type: 'prompts', prompts: {} });
   receive({ type: 'status', enabled: true }); receive({ type: 'models', models: [{ slug: 'test', name: 'Test' }] });
   return { window, doc: window.document, mounted, $, messages, receive, region };
 }
@@ -121,10 +122,11 @@ test('Đổi tab và thu gọn giữ nháp, prompt, model; không gửi yêu c�
   assert.equal(s.messages.some(message => message.type === 'translate'), false);
 });
 
-test('Đang dịch vẫn hủy được khi chuyển sang Cài đặt', t => {
+test('Cài đặt ẩn điều khiển dịch; quay lại vẫn hủy được tác vụ đang chạy', t => {
   const s = setup(); t.after(() => s.mounted.close());
   s.$('translate').click(); s.$('settings-tab').click();
-  assert.equal(s.$('actions').hidden, false); assert.equal(s.$('cancel').disabled, false);
+  assert.equal(s.$('translation-controls').hidden, true); assert.equal(s.$('cancel').disabled, false);
+  s.$('translation-tab').click(); assert.equal(s.$('translation-controls').hidden, false);
   s.$('cancel').click(); assert.equal(s.messages.at(-1).type, 'cancel');
 });
 
@@ -337,4 +339,59 @@ test('Emoji tách hai delta vẫn đếm một ký tự; live status không bị
   assert.equal(s.$('output-count').textContent, '1 ký tự');
   assert.equal(s.$('translation-progress-label').firstChild, announcement);
   s.receive({ type: 'done', requestId: id }); assert.equal(s.$('output-count').textContent, '1 ký tự');
+});
+
+
+test('Kho prompt có mặc định sửa được, chỉ dùng bản cập nhật sau xác nhận lưu', t => {
+  const s = setup(); t.after(() => s.mounted.close());
+  s.receive({ type: 'prompts', prompts: {} }); s.$('settings-tab').click();
+  assert.equal(s.$('translation-controls').hidden, true);
+  assert.equal(s.$('template-list').value, 'Dịch tiếng Việt');
+  assert.equal(s.$('template-name').value, 'Dịch tiếng Việt');
+  assert.match(s.$('template-body').value, /Không tự ý gộp đoạn, tách đoạn, thêm hoặc bỏ dòng trống/);
+  assert.equal(s.$('template-create').textContent, 'Cập nhật prompt mẫu');
+  const original = s.$('prompt-tooltip-body').textContent;
+  s.$('template-body').value = 'Dịch và giữ nguyên mọi dòng trống.'; s.$('template-create').click();
+  const save = s.messages.find(message => message.type === 'promptSave');
+  assert.equal(save.name, 'Dịch tiếng Việt'); assert.equal(s.$('prompt-tooltip-body').textContent, original);
+  s.receive({ type: 'saved', requestId: save.requestId });
+  assert.equal(s.$('saved').options.length, 1);
+  assert.match(s.$('template-notice').textContent, /Đã lưu prompt/);
+  s.$('translation-tab').click(); s.$('translate').click();
+  assert.equal(s.messages.find(message => message.type === 'translate').input.instructions, save.prompt);
+});
+
+
+test('Prompt tải muộn cập nhật editor chưa sửa nhưng giữ nội dung đang soạn', t => {
+  const s = setup(); t.after(() => s.mounted.close()); s.$('settings-tab').click();
+  s.receive({ type: 'prompts', prompts: { 'Dịch tiếng Việt': 'Bản đã lưu' } });
+  assert.equal(s.$('template-body').value, 'Bản đã lưu');
+  s.$('template-body').value = 'Đang chỉnh';
+  s.receive({ type: 'prompts', prompts: { 'Dịch tiếng Việt': 'Bản khác' } });
+  assert.equal(s.$('template-body').value, 'Đang chỉnh');
+});
+
+test('Lỗi lưu prompt vẫn hiện trong Cài đặt khi tác vụ dịch đang chạy', t => {
+  const s = setup(); t.after(() => s.mounted.close()); s.$('translate').click(); s.$('settings-tab').click();
+  s.$('template-body').value = 'Bản sửa'; s.$('template-create').click();
+  const save = s.messages.find(message => message.type === 'promptSave');
+  s.receive({ type: 'error', operation: 'promptSave', requestId: save.requestId, message: 'Không lưu được' });
+  assert.match(s.$('template-notice').textContent, /Không lưu được/);
+  assert.equal(s.$('template-create').disabled, false); assert.equal(s.$('cancel').disabled, false);
+});
+
+
+test('Chờ kho prompt trước khi dịch/lưu, lỗi tải hiện trong Cài đặt và có thể thử lại', t => {
+  const s = setup({ loadPrompts: false }); t.after(() => s.mounted.close());
+  assert.equal(s.$('translate').disabled, true); s.$('settings-tab').click();
+  assert.equal(s.$('template-create').disabled, true);
+  s.receive({ type: 'error', operation: 'promptsGet', message: 'storage failed' });
+  assert.match(s.$('template-notice').textContent, /storage failed/);
+  assert.equal(s.$('prompts-retry').hidden, false); s.$('prompts-retry').click();
+  assert.equal(s.messages.at(-1).type, 'promptsGet');
+  s.receive({ type: 'prompts', prompts: { 'Dịch tiếng Việt': 'Bản đã sửa' } });
+  assert.equal(s.$('template-body').value, 'Bản đã sửa');
+  assert.equal(s.$('template-create').disabled, false);
+  s.$('translation-tab').click(); s.$('translate').click();
+  assert.equal(s.messages.find(message => message.type === 'translate').input.instructions, 'Bản đã sửa');
 });

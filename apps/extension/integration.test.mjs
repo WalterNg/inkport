@@ -49,7 +49,7 @@ test('two saved prompts survive reopening and selecting restores exact instructi
 test('storage error does not create optimistic saved entry or claim success', async () => {
   const h=workerHarness(),s=await mount(h);h.failStorage();
   s.$('settings-tab').click();s.$('template-name').value='Không lưu được';s.$('template-body').value='Bản nháp';s.$('template-create').click();
-  await until(()=>s.$('notice').textContent.includes('storage failed'));
+  await until(()=>s.$('template-notice').textContent.includes('storage failed'));
   assert.equal(s.$('saved').options.length,1);assert.equal(s.$('template-body').value,'Bản nháp');s.mounted.close();
 });
 test('production panel refuses synthetic translate clicks', async () => {
@@ -59,7 +59,7 @@ test('production panel refuses synthetic translate clicks', async () => {
 
 test('Cập nhật prompt mẫu lưu bền qua mở lại và không thay mẫu khác', async () => {
   const h = workerHarness(); h.storage.prompts = { 'Mẫu A': 'A ban đầu', 'Mẫu B': 'B giữ nguyên' };
-  const a = await mount(h, 21); await until(() => a.$('template-list').options.length === 3);
+  const a = await mount(h, 21); await until(() => a.$('template-list').options.length === 4);
   a.$('settings-tab').click(); a.$('template-list').value = 'Mẫu A'; a.$('template-list').dispatchEvent(new a.window.Event('change'));
   a.$('template-body').value = 'A đã cập nhật\nGiữ tên riêng.'; a.$('template-create').click();
   await until(() => h.storage.prompts['Mẫu A'] === 'A đã cập nhật\nGiữ tên riêng.' && !a.$('template-create').disabled);
@@ -71,4 +71,22 @@ test('Cập nhật prompt mẫu lưu bền qua mở lại và không thay mẫu 
   assert.equal(JSON.parse(request[1].body).instructions, 'A đã cập nhật\nGiữ tên riêng.');
   b.$('settings-tab').click(); b.$('template-list').value = 'Mẫu B'; b.$('template-list').dispatchEvent(new b.window.Event('change'));
   assert.equal(b.$('template-body').value, 'B giữ nguyên'); b.mounted.close();
+});
+
+
+test('Sửa prompt mặc định lưu qua worker và mở lại không trùng lựa chọn', async () => {
+  const h = workerHarness(), a = await mount(h, 31);
+  a.$('settings-tab').click();
+  assert.equal(a.$('template-list').value, 'Dịch tiếng Việt');
+  a.$('template-body').value = 'Nội dung mặc định đã sửa\nGiữ nguyên format.'; a.$('template-create').click();
+  await until(() => h.storage.prompts?.['Dịch tiếng Việt'] === a.$('template-body').value && !a.$('template-create').disabled);
+  a.mounted.close();
+  const b = await mount(h, 32);
+  await until(() => b.$('prompt-tooltip-body').textContent === h.storage.prompts['Dịch tiếng Việt']);
+  assert.equal(b.$('saved').options.length, 1);
+  b.$('settings-tab').click(); assert.equal(b.$('template-body').value, h.storage.prompts['Dịch tiếng Việt']);
+  b.$('translation-tab').click(); b.$('translate').click();
+  await until(() => h.calls.some(([url]) => url.endsWith('/translate')));
+  assert.equal(JSON.parse(h.calls.find(([url]) => url.endsWith('/translate'))[1].body).instructions, h.storage.prompts['Dịch tiếng Việt']);
+  b.mounted.close();
 });

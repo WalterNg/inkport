@@ -33,7 +33,7 @@
       #source{min-height:130px}#output{min-height:170px}.copy-button{font-size:11px;padding:5px 7px;flex:none}.copy-button .icon{width:14px;height:14px}
       .source-footer{display:flex;align-items:center;gap:8px;margin-top:8px}.source-footer .note{flex:1;margin:0}
       .row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.note{font-size:11px;color:#53615b}.settings-help{margin:0 0 12px}
-      #notice{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;margin:14px 0 10px;padding:9px 11px;border:1px solid #dce2dc;border-radius:8px;background:#eff3ed;color:#163e2e}#notice:empty{display:none}#notice.error{background:#ffebdf;color:#85301e;border-color:#e5c4b5}
+      .notice{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;margin:14px 0 10px;padding:9px 11px;border:1px solid #dce2dc;border-radius:8px;background:#eff3ed;color:#163e2e}.notice:empty{display:none}.notice.error{background:#ffebdf;color:#85301e;border-color:#e5c4b5}
       .actions{margin:0;gap:8px}.actions button{padding:9px 12px}.actions .primary{min-width:90px}
       #translation-progress-wrap{margin:12px 0 0}#translation-progress{display:block;width:100%;height:7px;border:0;border-radius:8px;overflow:hidden;accent-color:#20634c;background:#eaf0e8}
       #translation-progress::-webkit-progress-bar{background:#eaf0e8;border-radius:8px}#translation-progress::-webkit-progress-value{background:#20634c;border-radius:8px}#translation-progress::-moz-progress-bar{background:#20634c}
@@ -91,17 +91,21 @@
         </section>
         <section id="settings-view" role="tabpanel" aria-labelledby="settings-tab" hidden>
           <section class="card" aria-labelledby="templates-heading">
-            <div class="card-heading">${icon('edit')}<h2 id="templates-heading">Prompt mẫu</h2></div>
-            <p class="note settings-help">Tạo prompt có tên để chọn trên trang Dịch. Chọn mẫu đã có để chỉnh sửa.</p>
-            <label for="template-list">Mẫu đã tạo<select id="template-list"><option value="">Tạo mẫu mới</option></select></label>
+            <div class="card-heading">${icon('edit')}<h2 id="templates-heading">Kho prompt</h2></div>
+            <p class="note settings-help">Chọn prompt để xem và chỉnh sửa, hoặc tạo prompt mới để dùng trên trang Dịch.</p>
+            <label for="template-list">Chọn prompt<select id="template-list"><option value="">Tạo mẫu mới</option></select></label>
             <label for="template-name" class="template-field">Tên prompt</label><input id="template-name" placeholder="Ví dụ: Dịch truyện cổ trang" maxlength="120">
             <label for="template-body" class="template-field">Nội dung prompt</label><textarea id="template-body" maxlength="8000" placeholder="Nhập hướng dẫn dịch cho mẫu này…"></textarea>
+            <div id="template-notice" class="notice" role="status" aria-live="polite"></div>
+            <button id="prompts-retry" hidden>Tải lại kho prompt</button>
             <div class="template-actions"><button id="template-create" class="primary">Tạo prompt mẫu</button><button id="template-new">Mẫu mới</button></div>
           </section>
         </section>
-        <div id="notice" role="status" aria-live="polite"></div>
+        <div id="translation-controls">
+        <div id="notice" class="notice" role="status" aria-live="polite"></div>
         <div id="actions" class="row actions"><button id="translate" class="primary" disabled>${icon('play')} Dịch</button><button id="cancel" disabled>${icon('cancel')} Hủy</button><button id="reload">${icon('link')} Kết nối lại</button></div>
         <div id="translation-progress-wrap" hidden><progress id="translation-progress" max="1" value="0" aria-label="Tiến trình dịch" aria-describedby="translation-progress-label"></progress><p id="translation-progress-label" role="status" aria-live="polite"></p></div>
+        </div>
         <div id="translation-result">
           <div class="divider" aria-hidden="true"><span>${icon('down')}</span></div>
           <section class="text-section" aria-labelledby="output-heading">
@@ -112,12 +116,13 @@
         </div>
       </main>`;
     shadow.append(panel); const $ = id => shadow.getElementById(id);
-    let regionState = { text: '', count: 0, valid: false }, busy = false, connected = false, modelsReady = false, closed = false, canceled = false, firstDelta = false, prompts = {}, request = 0, translationId = null, checking = false, connectionError = false;
-    const defaultPrompt = { name: 'Dịch tiếng Việt', text: 'Dịch sang tiếng Việt tự nhiên, giữ đầy đủ nội dung, tên riêng và cách xưng hô nhất quán. Chỉ trả về bản dịch dưới dạng văn bản thuần. Không dùng Markdown, không tự thêm định dạng in đậm hoặc in nghiêng. Giữ ranh giới các đoạn và các dấu phân cách có trong bản gốc. Giữa hai đoạn liên tiếp chỉ xuống dòng một lần, không chèn dòng trắng và không thụt đầu dòng. Chỉ dùng một dòng trắng khi chuyển cảnh; không sao chép các dòng trắng dùng để giãn cách đoạn của bản gốc.' };
+    let regionState = { text: '', count: 0, valid: false }, busy = false, connected = false, modelsReady = false, promptsReady = false, closed = false, canceled = false, firstDelta = false, prompts = {}, request = 0, translationId = null, checking = false, connectionError = false;
+    const defaultPrompt = { name: 'Dịch tiếng Việt', text: 'Dịch sang tiếng Việt tự nhiên, giữ đầy đủ nội dung, tên riêng và cách xưng hô nhất quán. Chỉ trả về bản dịch dưới dạng văn bản thuần. Không dùng Markdown, không tự thêm định dạng in đậm hoặc in nghiêng. Giữ nguyên định dạng của bản gốc: số đoạn, thứ tự đoạn, vị trí xuống dòng, dòng trống, tiêu đề và ký hiệu phân cảnh. Không tự ý gộp đoạn, tách đoạn, thêm hoặc bỏ dòng trống. Mỗi đoạn gốc phải tương ứng với đúng một đoạn dịch. Chỉ dịch nội dung, không thêm lời dẫn, nhận xét hay bọc bản dịch trong khối mã. Trước khi trả kết quả, đối chiếu lại cấu trúc bản dịch với bản gốc và sửa mọi chỗ lệch.' };
+    prompts = { [defaultPrompt.name]: defaultPrompt.text };
     const pendingSaves = new Map();
-    const selectedPrompt = () => Object.hasOwn(prompts, $('saved').value) ? { name: $('saved').value, text: prompts[$('saved').value] } : defaultPrompt;
+    const selectedPrompt = () => Object.hasOwn(prompts, $('saved').value) ? { name: $('saved').value, text: prompts[$('saved').value] } : { name: defaultPrompt.name, text: prompts[defaultPrompt.name] };
     const send = (type, data = {}) => { const requestId = String(++request); transport.send({ type, requestId, ...data }); return requestId; };
-    function notice(text, error = false) { $('notice').textContent = text; $('notice').className = error ? 'error' : ''; }
+    function notice(text, error = false, target = 'notice') { $(target).textContent = text; $(target).className = error ? 'notice error' : 'notice'; }
     function outputCount() { $('output-count').textContent = `${Array.from($('output').value).length} ký tự`; }
     $('output').oninput = outputCount;
     let progressStatus = 'idle';
@@ -134,7 +139,7 @@
         completed: 'Dịch hoàn tất.', canceled: 'Đã hủy · Bản dịch chưa hoàn tất.', error: 'Dịch bị gián đoạn · Giữ bản nháp.'
       }[status];
     }
-    function controls() { $('translate').disabled = busy || !connected || !regionState.valid || !$('model').value; $('cancel').disabled = !busy; for (const id of ['model','reload']) $(id).disabled = busy; }
+    function controls() { $('template-create').disabled = !promptsReady || pendingSaves.size > 0; $('translate').disabled = busy || !connected || !promptsReady || !regionState.valid || !$('model').value; $('cancel').disabled = !busy; for (const id of ['model','reload']) $(id).disabled = busy; }
     function readyNotice() { if (checking && connected && modelsReady && !connectionError && !busy) { checking = false; notice('Sẵn sàng. Kiểm tra vùng gốc rồi bấm Dịch.'); } }
     function regionEvent(event) {
       regionState = event; $('source').value = event.text || ''; $('region').textContent = `${(event.text || '').length} ký tự`;
@@ -144,11 +149,13 @@
     }
     region.onChange(regionEvent);
     function templateButton() { $('template-create').textContent = Object.hasOwn(prompts, $('template-name').value.trim()) ? 'Cập nhật prompt mẫu' : 'Tạo prompt mẫu'; }
+    $('prompts-retry').onclick = () => { $('prompts-retry').hidden = true; notice('Đang tải kho prompt…', false, 'template-notice'); send('promptsGet'); };
     $('template-name').oninput = templateButton;
     $('template-create').onclick = () => {
-      if (pendingSaves.size) return;
+      if (!promptsReady || pendingSaves.size) return;
       const name = $('template-name').value.trim(), prompt = $('template-body').value;
-      if (!name || name.length > 120 || !prompt.trim() || prompt.length > 8000) { notice('Nhập tên prompt (tối đa 120 ký tự) và nội dung (tối đa 8.000 ký tự).', true); return; }
+      if (!name || name.length > 120 || !prompt.trim() || prompt.length > 8000) { notice('Nhập tên prompt (tối đa 120 ký tự) và nội dung (tối đa 8.000 ký tự).', true, 'template-notice'); return; }
+      notice('Đang lưu prompt…', false, 'template-notice');
       const requestId = String(++request); pendingSaves.set(requestId, { name, prompt }); $('template-create').disabled = true;
       transport.send({ type: 'promptSave', requestId, name, prompt });
     };
@@ -156,29 +163,30 @@
     function renderPrompts() {
       const selected = $('saved').value, editing = $('template-list').value;
       $('saved').replaceChildren(new Option(defaultPrompt.name, '')); $('template-list').replaceChildren(new Option('Tạo mẫu mới', ''));
-      for (const name of Object.keys(prompts)) { $('saved').add(new Option(name, name)); $('template-list').add(new Option(name, name)); }
-      $('saved').value = Object.hasOwn(prompts, selected) ? selected : '';
+      for (const name of Object.keys(prompts)) { if (name !== defaultPrompt.name) $('saved').add(new Option(name, name)); $('template-list').add(new Option(name, name)); }
+      $('saved').value = selected !== defaultPrompt.name && Object.hasOwn(prompts, selected) ? selected : '';
       $('template-list').value = Object.hasOwn(prompts, editing) ? editing : '';
       updateTooltip(); templateButton();
     }
     $('saved').onchange = updateTooltip;
     $('template-list').onchange = () => {
+      notice('', false, 'template-notice');
       const name = $('template-list').value;
       $('template-name').value = name; $('template-body').value = Object.hasOwn(prompts, name) ? prompts[name] : ''; templateButton();
     };
-    $('template-new').onclick = () => { $('template-list').value = ''; $('template-name').value = ''; $('template-body').value = ''; templateButton(); $('template-name').focus(); };
+    $('template-new').onclick = () => { notice('', false, 'template-notice'); $('template-list').value = ''; $('template-name').value = ''; $('template-body').value = ''; templateButton(); $('template-name').focus(); };
     const showTooltip = () => { updateTooltip(); $('prompt-tooltip').hidden = false; };
     $('prompt-picker').onmouseenter = showTooltip;
     $('prompt-picker').onmouseleave = () => { if (!$('prompt-picker').contains(shadow.activeElement)) $('prompt-tooltip').hidden = true; };
     $('saved').onfocus = showTooltip;
     $('prompt-picker').onfocusout = event => { if (!$('prompt-picker').contains(event.relatedTarget)) $('prompt-tooltip').hidden = true; };
     $('prompt-picker').onkeydown = event => { if (event.key === 'Escape') { $('prompt-tooltip').hidden = true; if (shadow.activeElement === $('prompt-tooltip-body')) $('saved').focus(); $('prompt-tooltip').hidden = true; } };
-    updateTooltip();
+    renderPrompts();
     $('model').onchange = controls;
     function reload() { connected = false; modelsReady = false; checking = true; connectionError = false; controls(); notice('Đang kiểm tra kết nối…'); send('status'); send('models'); }
     $('reload').onclick = reload;
     $('translate').onclick = event => {
-      if ((production && !event.isTrusted) || busy) return;
+      if ((production && !event.isTrusted) || busy || !promptsReady) return;
       if (!region.state().valid) { regionState.valid = false; controls(); notice('Vùng cũ không hợp lệ. Hãy nhận diện lại.', true); return; }
       if (!regionState.text.trim() || regionState.text.length > 30000 || !selectedPrompt().text.trim()) { notice('Cần nội dung tối đa 30.000 ký tự và prompt không rỗng.', true); return; }
       canceled = false; firstDelta = true; busy = true; outputCount(); progress('waiting'); controls(); notice('Đang dịch… Bạn có thể bấm Hủy.');
@@ -200,7 +208,10 @@
         if (active && focus) $(id).focus();
       }
       $('translation-view').hidden = settings; $('settings-view').hidden = !settings;
-      $('translation-result').hidden = settings; $('prompt-tooltip').hidden = true;
+      $('translation-result').hidden = settings; $('translation-controls').hidden = settings; $('prompt-tooltip').hidden = true;
+      if (settings && !$('template-name').value && !$('template-body').value) {
+        $('template-list').value = selectedPrompt().name; $('template-list').onchange();
+      }
     }
     $('settings-tab').onpointerdown = event => event.preventDefault();
     $('translation-tab').onclick = () => showTab(false);
@@ -218,16 +229,24 @@
       const active = !event.requestId || event.requestId === translationId;
       if (event.type === 'status') { connected = Boolean(event.enabled && !event.expired); if (!connected) { connectionError = true; if (!busy) notice(event.expired ? 'Phiên đã hết hạn. Mở backend và kết nối lại ChatGPT. Bản nháp được giữ.' : 'Chưa được phép dịch. Mở backend, đăng nhập ChatGPT rồi Kết nối lại.', true); } controls(); readyNotice(); }
       if (event.type === 'models') { const old = $('model').value; $('model').replaceChildren(new Option('Chọn model', '')); for (const model of event.models || []) $('model').add(new Option(model.name, model.slug)); if (event.models?.length) { $('model').value = event.models.some(model => model.slug === old) ? old : event.models[0].slug; } modelsReady = true; if (!event.models?.length) { connectionError = true; if (!busy) notice('Chưa có model. Kiểm tra backend rồi Kết nối lại.', true); } controls(); readyNotice(); }
-      if (event.type === 'prompts') { prompts = event.prompts || {}; renderPrompts(); }
-      if (event.type === 'saved') { const saved = pendingSaves.get(event.requestId); if (saved) { pendingSaves.delete(event.requestId); prompts = { ...prompts, [saved.name]: saved.prompt }; renderPrompts(); $('saved').value = saved.name; if ($('template-name').value.trim() === saved.name && $('template-body').value === saved.prompt) $('template-list').value = saved.name; updateTooltip(); $('template-create').disabled = false; if (!busy) notice('Đã lưu prompt mẫu. Có thể chọn trên trang Dịch.'); } }
+      if (event.type === 'prompts') {
+        promptsReady = true; $('prompts-retry').hidden = true; notice('', false, 'template-notice');
+        const editing = $('template-list').value;
+        const pristine = editing && $('template-name').value === editing && $('template-body').value === prompts[editing];
+        prompts = { [defaultPrompt.name]: defaultPrompt.text, ...event.prompts }; renderPrompts();
+        if (pristine && Object.hasOwn(prompts, editing)) $('template-list').onchange();
+        controls();
+      }
+      if (event.type === 'saved') { const saved = pendingSaves.get(event.requestId); if (saved) { pendingSaves.delete(event.requestId); prompts = { ...prompts, [saved.name]: saved.prompt }; renderPrompts(); $('saved').value = saved.name === defaultPrompt.name ? '' : saved.name; if ($('template-name').value.trim() === saved.name && $('template-body').value === saved.prompt) $('template-list').value = saved.name; updateTooltip(); $('template-create').disabled = false; notice('Đã lưu prompt. Có thể chọn trên trang Dịch.', false, 'template-notice'); } }
       if (event.type === 'delta' && busy && !canceled && active) { if (firstDelta) { $('output').value = ''; firstDelta = false; } $('output').value += event.text; outputCount(); progress('streaming'); }
       if (event.type === 'done' && busy && active) { busy = false; outputCount(); progress(canceled ? 'canceled' : 'completed'); controls(); notice(canceled ? 'Đã hủy. Giữ bản nháp; bản dịch chưa hoàn tất.' : 'Đã nhận bản dịch hoàn chỉnh. Có thể sửa và sao chép.', canceled); }
       if (event.type === 'error') {
+        if (event.operation === 'promptsGet') { promptsReady = false; controls(); $('prompts-retry').hidden = false; notice('Không tải được kho prompt. ' + (event.message || '') + ' Bấm Tải lại kho prompt để thử lại.', true, 'template-notice'); return; }
         if (event.operation === 'promptSave') { pendingSaves.delete(event.requestId); $('template-create').disabled = pendingSaves.size > 0; }
         const translationError = event.operation === 'translate' || (!event.operation && active);
         if (translationError && active && busy) { busy = false; outputCount(); progress(canceled ? 'canceled' : 'error'); controls(); }
         if (event.operation === 'status' || event.operation === 'models') connectionError = true;
-        if (!busy || (translationError && active)) notice((event.message || 'Lỗi kết nối.') + ' Bản nháp được giữ. Kiểm tra backend, ghép nối, phiên hoặc hạn mức rồi thử lại thủ công.', true);
+        if (event.operation === 'promptSave' || !busy || (translationError && active)) notice((event.message || 'Lỗi kết nối.') + ' Bản nháp được giữ. Kiểm tra backend, ghép nối, phiên hoặc hạn mức rồi thử lại thủ công.', true, event.operation === 'promptSave' ? 'template-notice' : 'notice');
       }
     });
     const heartbeat = setInterval(() => send('heartbeat'), 20000);
