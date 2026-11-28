@@ -16,6 +16,15 @@
     return Array.from(root.querySelectorAll('br')).filter(br => range.intersectsNode(br) && visible(br)).length;
   }
   function normalize(text) { return text.replace(/\u00a0/g, ' ').replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim(); }
+  // Chỉ coi lời kêu gọi của trang và cụm điều hướng rõ ràng là ranh giới;
+  // không loại câu truyện chỉ vì có URL hay các từ như “收藏”, “目录”.
+  function boilerplate(text, nodes = []) {
+    const value = normalize(text);
+    return /^(?:(?:目录|上一[页章]|下一[页章]|首页|尾页|返回书页|返回目录)[\s|·»«]*)+$/.test(value) ||
+      /^(?:哦[豁嚯][，,、\s]*)?小伙伴们.*(?:书库|書庫).*(?:收藏|推荐|推薦)/.test(value) ||
+      (/^(?:传送门|傳送門)\s*[：:]/.test(value) && !/[。！？!?]/.test(value) &&
+        (nodes.some(node => node.parentElement.closest('a')) || /[：:]\s*(?:排行榜单|排行榜單|最新更新|小说推荐|小說推薦)/.test(value)));
+  }
   function blocks(root = document.body, interval) {
     const doc = root.ownerDocument;
     const walker = doc.createTreeWalker(root, 4); let textNode; const pieces = [];
@@ -24,20 +33,39 @@
       if (interval?.last && !interval.last.contains(textNode) && (interval.last.compareDocumentPosition(textNode) & 4)) break;
       const parent = textNode.parentElement; if (!parent || !visible(parent) || !textNode.textContent.length) continue;
       let block = parent.closest('p,div,article,section,blockquote,li,h1,h2,h3,td') || parent;
-      // A leaf div can use BRs; child paragraph text is assigned to its own block, never its ancestor.
+      // Giữ text inline cùng nhau; chỉ đánh giá ranh giới sau khi ghép đủ dòng BR.
       if (pieces.at(-1)?.[0] !== block) pieces.push([block, []]); pieces.at(-1)[1].push(textNode);
     }
     const result = [];
     for (const [element, nodes] of pieces) {
-      const text = normalize(nodes.map((node, i) => {
-        let separator = '';
-        if (i) {
-          const between = doc.createRange(); between.setStartAfter(nodes[i - 1]); between.setEndBefore(node);
-          const breaks = breakCount(between); separator = breaks ? '\n'.repeat(Math.min(breaks, 2)) : '';
+      const lines = [];
+      for (const node of nodes) {
+        let separate = false;
+        if (lines.length) {
+          const between = doc.createRange(); between.setStartAfter(lines.at(-1).at(-1)); between.setEndBefore(node);
+          separate = breakCount(between) > 0;
         }
-        return separator + node.textContent;
-      }).join(''));
-      if (text.length >= 1) result.push({ element, nodes, text, originals: nodes.map(node => node.textContent), elementText: element.textContent });
+        if (!lines.length || separate) lines.push([]);
+        lines.at(-1).push(node);
+      }
+      // Tách truyện khỏi menu/quảng bá dù marker bị chia thành nhiều span/link.
+      const groups = [];
+      for (const line of lines) {
+        const noise = boilerplate(line.map(node => node.textContent).join(''), line);
+        if (!groups.length || groups.at(-1).noise !== noise) groups.push({ nodes: [], noise });
+        groups.at(-1).nodes.push(...line);
+      }
+      for (const { nodes: group, noise } of groups) {
+        const text = normalize(group.map((node, i) => {
+          let separator = '';
+          if (i) {
+            const between = doc.createRange(); between.setStartAfter(group[i - 1]); between.setEndBefore(node);
+            const breaks = breakCount(between); separator = breaks ? '\n'.repeat(Math.min(breaks, 2)) : '';
+          }
+          return separator + node.textContent;
+        }).join(''));
+        if (text.length >= 1) result.push({ element, nodes: group, text, boilerplate: noise, originals: group.map(node => node.textContent), elementText: element.textContent });
+      }
     }
     return result.sort((a, b) => a.nodes[0].compareDocumentPosition(b.nodes[0]) & 2 ? 1 : -1);
   }
@@ -61,6 +89,16 @@
       if (candidateScore > score) { score = candidateScore; best = list; }
     }
     const selected = (best || all).filter(b => !b.element.closest('a'));
+    // Các marker kết thúc nằm cùng container với truyện vẫn phải bị cắt.
+    // Chỉ cắt sau khi đã có đủ văn xuôi để tránh chọn trang menu/quảng bá.
+    let proseLength = 0;
+    for (let i = 0; i < selected.length; i++) {
+      if (selected[i].boilerplate) {
+        if (proseLength >= 200) { selected.splice(i); break; }
+        if (proseLength === 0) { selected.splice(i--, 1); continue; }
+      }
+      proseLength += selected[i]?.text.length || 0;
+    }
     const length = selected.reduce((n, b) => n + b.text.length, 0);
     return { blocks: selected, confident: length >= 200 };
   }

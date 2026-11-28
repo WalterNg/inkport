@@ -129,3 +129,77 @@ test('Qidian: thêm và đổi bộ đếm bình luận khi kéo không xóa m�
   s.paragraphs[2].firstChild.textContent+=' 正文改变';await new Promise(r=>setTimeout(r,5));
   assert.equal(s.state().valid,false);assert.equal(s.handle('start'),null);
 });
+
+test('Kéo hai mốc giữa cùng câu theo từ, giữ điểm cắt còn lại và từ chối mốc đảo', t => {
+  const s=setup(t), p=s.paragraphs[2];
+  p.textContent='Một câu chuyện rất dài với nhiều từ để chọn chính xác.';
+  s.region.command('detect');s.target(p);
+  let offset=9;s.w.document.caretPositionFromPoint=()=>({offsetNode:p.firstChild,offset});
+  s.pointer(s.handle('start'),'pointerdown');s.pointer(s.w.document,'pointerup');
+  assert.ok(s.state().text.startsWith('chuyện rất dài'));
+  offset=20;s.pointer(s.handle('end'),'pointerdown');s.pointer(s.w.document,'pointerup');
+  assert.equal(s.state().text,'chuyện rất dài');assert.equal(s.state().valid,true);
+  offset=40;s.pointer(s.handle('start'),'pointerdown');s.pointer(s.w.document,'pointerup');
+  assert.equal(s.state().text,'chuyện rất dài');assert.equal(s.state().valid,true);
+});
+
+test('Caret Chrome cắt từ qua thẻ inline; Esc khôi phục đúng offset', t => {
+  const s=setup(t),p=s.paragraphs[2];p.innerHTML='Before <em>hel</em>lo world after';
+  s.region.command('detect');s.target(p);
+  const node=p.querySelector('em').firstChild;
+  s.w.document.caretRangeFromPoint=()=>{const r=s.w.document.createRange();r.setStart(node,1);r.collapse(true);return r;};
+  s.pointer(s.handle('start'),'pointerdown');s.pointer(s.w.document,'pointerup');
+  assert.ok(s.state().text.startsWith('hello world'));
+  const before=s.state().text;
+  s.w.document.caretRangeFromPoint=()=>{const r=s.w.document.createRange();r.setStart(p.lastChild,6);r.collapse(true);return r;};
+  s.pointer(s.handle('start'),'pointerdown');s.pointer(s.w.document,'pointermove');s.frame();
+  assert.ok(s.state().text.startsWith('world after'));
+  s.w.document.dispatchEvent(new s.w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+  assert.equal(s.state().text,before);
+});
+
+test('Tiếng Trung dùng phân đoạn từ thay vì chọn nguyên dòng; caret ngoài vùng bị bỏ qua', t => {
+  const s=setup(t),p=s.paragraphs[2];p.textContent='他慢慢打开房门，然后走进房间。';
+  s.region.command('detect');s.target(p);s.w.document.documentElement.lang='zh';
+  const parts=Array.from(new Intl.Segmenter('zh',{granularity:'word'}).segment(p.textContent));
+  const part=parts.find(part=>part.isWordLike && part.index>4);
+  s.w.document.caretPositionFromPoint=()=>({offsetNode:p.firstChild,offset:part.index+1});
+  s.pointer(s.handle('start'),'pointerdown');s.pointer(s.w.document,'pointerup');
+  assert.ok(s.state().text.startsWith(p.textContent.slice(part.index)));
+  const before=s.state().text;s.w.document.caretPositionFromPoint=()=>({offsetNode:s.paragraphs[0].firstChild,offset:3});
+  s.pointer(s.handle('end'),'pointerdown');s.pointer(s.w.document,'pointerup');assert.equal(s.state().text,before);
+});
+
+test('Bấm chọn mốc giữa câu cũng dùng từ và giữ mốc còn lại', t => {
+  const s=setup(t),p=s.paragraphs[2];p.textContent='alpha beta gamma delta';s.region.command('detect');
+  let offset=8;s.w.document.caretPositionFromPoint=()=>({offsetNode:p.firstChild,offset});
+  s.region.command('start');p.dispatchEvent(new s.w.MouseEvent('click',{bubbles:true,cancelable:true}));
+  assert.ok(s.state().text.startsWith('beta gamma'));
+  offset=14;s.region.command('end');p.dispatchEvent(new s.w.MouseEvent('click',{bubbles:true,cancelable:true}));
+  assert.equal(s.state().text,'beta gamma');
+});
+
+test('Từ hai bên BR không bị ghép khi kéo', t => {
+  const s=setup(t),p=s.paragraphs[2];p.innerHTML='hello<br>world';s.region.command('detect');s.target(p);
+  s.w.document.caretPositionFromPoint=()=>({offsetNode:p.lastChild,offset:2});
+  s.pointer(s.handle('start'),'pointerdown');s.pointer(s.w.document,'pointerup');
+  assert.ok(s.state().text.startsWith('world'));assert.ok(!s.state().text.startsWith('hello'));
+});
+
+test('Không tự nhận diện được vẫn đặt mốc lần đầu theo từ', t => {
+  const s=setup(t);s.w.document.body.innerHTML='<p>alpha beta gamma delta</p>';s.region.command('detect');
+  assert.equal(s.state().valid,false);const p=s.w.document.querySelector('p');let offset=8;
+  s.w.document.caretPositionFromPoint=()=>({offsetNode:p.firstChild,offset});
+  s.region.command('start');p.click();offset=14;s.region.command('end');p.click();
+  assert.equal(s.state().text,'beta gamma');assert.equal(s.state().valid,true);
+});
+
+test('Vùng chỉ có khoảng trắng không gây lỗi hoặc làm dừng kéo', t => {
+  const s=setup(t),p=s.paragraphs[2];p.textContent='alpha beta';
+  const range=s.w.document.createRange();range.setStart(p.firstChild,0);range.setEnd(p.firstChild,6);
+  const selection=s.w.getSelection();selection.removeAllRanges();selection.addRange(range);s.region.command('selection');s.target(p);
+  s.w.document.caretPositionFromPoint=()=>({offsetNode:p.firstChild,offset:5});
+  s.pointer(s.handle('start'),'pointerdown');s.pointer(s.w.document,'pointermove');s.frame();
+  assert.equal(s.state().text,'alpha');assert.equal(s.frames.size,1);assert.equal(s.changes.at(-1).error,true);
+  s.pointer(s.w.document,'pointercancel');assert.equal(s.state().valid,true);
+});

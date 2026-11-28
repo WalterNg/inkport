@@ -109,3 +109,54 @@ test('Xác minh vùng nhỏ không đọc style của hàng nghìn đoạn bên 
   assert.equal(snap.valid(),true);assert.equal(outside,0);
   doc.getElementById('first').insertAdjacentHTML('afterend','<p>新正文。</p>');assert.equal(snap.valid(),false);
 });
+
+test('Nhận diện dừng trước menu, quảng bá và truyền tống môn cùng container', () => {
+  const story = '河边的人慢慢走向渡口，准备听老人讲故事。'.repeat(15);
+  for (const footer of [
+    '<div><a href="/index">目录</a> <a href="/prev">上一页</a> <a href="/next">下一页</a> <a href="/last">尾页</a></div><p>哦豁，小伙伴们如果觉得52书库不错，记得收藏网址 https://www.52shuku.net/ 或推荐给朋友哦。</p><p>传送门：<a href="/tag">排行榜单</a></p>',
+    '<br><br><a href="/index">目录</a> <a href="/next">下一页</a><br>哦豁，小伙伴们如果觉得52书库不错，记得收藏网址。<br>传送门：<a href="/tag">排行榜单</a>',
+    '<br><br>哦豁，小伙伴们如果觉得52书库不错，记得收藏网址 https://www.52shuku.net/ 或推荐给朋友哦。<br>传送门：排行榜单',
+    '<br><br>传送门：<a href="/tag">排行榜单</a>',
+  ]) {
+    const { D } = setup(`<div id="chapter">${story}<br>“嗯，谢谢。”${footer}</div>`);
+    const found = D.detect(); assert.equal(found.confident, true);
+    const snapshot = D.snapshot(found.blocks);
+    assert.equal(snapshot.text, `${story}\n“嗯，谢谢。”`);
+    assert.equal(snapshot.valid(), true);
+    assert.ok(D.snapshot(D.blocks()).text.includes('传送门'), 'vẫn cho phép đặt mốc thủ công vào phần ngoài truyện');
+  }
+});
+
+test('Không cắt lời thoại nhắc đến menu, URL hoặc lời nhờ giới thiệu trong truyện', () => {
+  const story = '河边的人慢慢走向渡口，准备听老人讲故事。'.repeat(15);
+  const { D } = setup(`<article><p>${story}</p><p>他说：“请收藏目录，推荐给朋友，下一页还有故事。”</p><p>他写下 https://example.com/，然后关上门。</p><p>“嗯。”</p></article>`);
+  const text = D.snapshot(D.detect().blocks).text;
+  assert.match(text, /https:\/\/example.com/); assert.ok(text.endsWith('“嗯。”'));
+});
+
+test('Quảng bá chia qua inline và BR vẫn bị cắt từ đầu dòng', () => {
+  const story = '河边的人慢慢走向渡口，准备听老人讲故事。'.repeat(15);
+  for (const footer of [
+    '哦豁，<span>小伙伴们如果觉得52</span><b>书库</b>不错，记得<a href="/save">收藏</a>网址。',
+    '<span>传送</span>门：<a href="/tags">排行榜单</a>',
+    '<a href="/prev"><span>上一</span>页</a> <a href="/next">下一页</a>',
+  ]) {
+    const { D } = setup(`<div id="chapter">${story}<br>“嗯，谢谢。”<br><br>${footer}<br>更多推荐。</div>`);
+    const result = D.snapshot(D.detect().blocks);
+    assert.equal(result.text, `${story}\n“嗯，谢谢。”`);
+    assert.equal(result.valid(), true);
+  }
+});
+
+test('Truyện có nhãn truyền tống môn không bị hiểu thành danh sách tag', () => {
+  const story = '河边的人慢慢走向渡口，准备听老人讲故事。'.repeat(15);
+  for (const format of [
+    `<article><p>${story}</p><p>传送门：通往另一世界的道路。</p><p>他走了进去。</p></article>`,
+    `<div id="chapter">${story}<br>传送门：<span>通往另一世界的道路。</span><br>他走了进去。</div>`,
+  ]) {
+    const { D } = setup(format);
+    const result = D.snapshot(D.detect().blocks);
+    assert.match(result.text, /传送门：通往另一世界的道路。/);
+    assert.ok(result.text.endsWith('他走了进去。'));
+  }
+});

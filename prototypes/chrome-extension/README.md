@@ -11,7 +11,8 @@ Bảng nổi tiếng Việt nhận diện nội dung chương, tô vùng và m�
 
 ## Dùng
 
-- Kiểm tra vùng vàng, mốc **ĐẦU / CUỐI** và ô **Gốc đã chọn**. **Giữ chuột vào nhãn ĐẦU hoặc CUỐI rồi kéo tới đoạn văn muốn lấy**, thả để xác nhận. Highlight và ô gốc cập nhật trong lúc kéo; Dịch chỉ bật lại sau khi thả. Kéo sát mép trên/dưới để tự cuộn trang hoặc khung đọc. Nhấn **Esc** để hủy và giữ vùng trước kéo. Mốc không đi vượt nhau; kéo một mốc giữ nguyên điểm cắt của mốc còn lại nếu trước đó đã bôi đen. Có thể dùng Tab đến mốc rồi Enter/Space để chọn đoạn bằng bàn phím. Nếu chưa đúng, bấm **Chọn mốc đầu/cuối** rồi bấm đoạn văn trên trang. Mốc đảo bị từ chối. Hoặc bôi đen một đoạn bất kỳ rồi bấm **Lấy vùng bôi đen** để lấy chính phần đó.
+- Kiểm tra vùng vàng, mốc **ĐẦU / CUỐI** và ô **Gốc đã chọn**. **Giữ chuột vào nhãn ĐẦU hoặc CUỐI rồi kéo tới từ muốn lấy (kể cả giữa câu)**, thả để xác nhận. Highlight và ô gốc cập nhật trong lúc kéo; Dịch chỉ bật lại sau khi thả. Kéo sát mép trên/dưới để tự cuộn trang hoặc khung đọc. Nhấn **Esc** để hủy và giữ vùng trước kéo. Mốc không đi vượt nhau; kéo một mốc giữ nguyên điểm cắt của mốc còn lại nếu trước đó đã bôi đen. Có thể dùng Tab đến mốc rồi Enter/Space để bật chế độ bấm chọn từ. Nếu chưa đúng, bấm **Chọn mốc đầu/cuối** rồi bấm vào từ trên trang. Mốc đảo bị từ chối. Hoặc bôi đen một đoạn bất kỳ rồi bấm **Lấy vùng bôi đen** để lấy chính phần đó.
+- Tự nhận diện lọc điều hướng và lời quảng bá quen thuộc ở rìa vùng truyện. Hai mốc bám theo từ; tiếng Trung dùng bộ tách từ của trình duyệt. Nếu trang lạ vẫn bị lấy thừa, kéo mốc hoặc lấy vùng bôi đen để sửa.
 - Chỉnh hướng dẫn, chọn model; nhập tên bộ và **Lưu prompt** để dùng lại. Bấm **Dịch**. Ô bản dịch nhận streaming, có thể sửa và sao chép. **Hủy** giữ phần đã nhận và báo chưa hoàn tất.
 - Nội dung trang đổi khiến vùng cũ hết hiệu lực: nhận diện lại trước khi dịch. Tự nhận diện chỉ là gợi ý; không đảm bảo đúng mọi website. Giới hạn thử nghiệm là 30.000 ký tự/lượt.
 - Lỗi backend/ghép/phiên/hạn mức giữ nguyên ô gốc, prompt và bản dịch trong bảng hiện tại. Chạy backend, ghép lại hoặc kết nối lại ChatGPT theo lỗi rồi thử lại thủ công. Không tự retry hay mua credit. Đóng bảng hoặc tab hủy yêu cầu đang chạy; **đóng bảng không lưu bản dịch**, hãy sao chép bản cần giữ trước khi đóng.
@@ -39,3 +40,5 @@ Kiểm thử tích hợp bổ sung: worker streaming thành công tới panel; l
 
 
 Bản 0.1.2 sửa kéo mốc trên Qidian: bỏ UI `review` trong container nội dung Qidian đã nhận diện khỏi nguồn, và xác minh theo văn bản hợp lệ của các đoạn đã chọn. Thay bộ đếm bình luận hoặc UI bị loại không vô hiệu vùng; sửa/chèn/xóa/ẩn/đảo văn bản hoặc thay DOM nguồn vẫn cần nhận diện lại. Fixture có ô **Bình luận động như Qidian** để thử cùng lúc kéo và thay bộ đếm, không dùng nội dung chương Qidian thật.
+
+Bản 0.1.3 cho kéo/bấm hai mốc theo từ ở giữa câu, giữ điểm cắt còn lại, và lọc điều hướng/quảng bá cuối chương kể cả khi chung div/BR hoặc chia qua thẻ inline.

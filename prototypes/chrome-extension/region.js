@@ -2,7 +2,7 @@
   if (globalThis.InkportRegion) return;
   globalThis.InkportRegion = function createRegion({ trusted = false, production = false } = {}) {
     const D = globalThis.InkportDetector;
-    let all = [], start = -1, end = -1, current = null, choosing = null, listener = () => {}, marks = [], closed = false, drag = null, scrollFrame = null;
+    let all = [], start = -1, end = -1, current = null, choosing = null, listener = () => {}, marks = [], closed = false, drag = null, scrollFrame = null, pendingStart = null;
     const handles = {};
     const highlightName = production ? 'inkport-region' : 'inkport-' + Math.random().toString(36).slice(2);
     const state = () => ({ text: current?.text || '', count: current?.blocks.length || 0, valid: !drag && Boolean(current?.valid()) });
@@ -17,16 +17,16 @@
       if (!label) {
         label = document.createElement('div'); label.dataset.inkport = 'mark'; label.dataset.boundary = kind;
         label.textContent = kind === 'start' ? 'ĐẦU' : 'CUỐI';
-        label.title = 'Giữ và kéo để đổi mốc theo đoạn văn. Esc để hủy.';
+        label.title = 'Giữ và kéo để đổi mốc theo từ. Esc để hủy.';
         label.setAttribute('role', 'button'); label.tabIndex = 0;
-        label.setAttribute('aria-label', `Kéo mốc ${kind === 'start' ? 'đầu' : 'cuối'} hoặc Enter để chọn đoạn`);
+        label.setAttribute('aria-label', `Kéo mốc ${kind === 'start' ? 'đầu' : 'cuối'} hoặc Enter để chọn từ`);
         label.style.cssText = 'position:fixed;z-index:2147483646;pointer-events:auto;background:#17604b;color:white;font:12px system-ui;padding:5px 8px;border-radius:4px;cursor:grab;touch-action:none;user-select:none;box-shadow:0 1px 4px #0004';
         label.addEventListener('pointerdown', event => beginDrag(event, kind, label));
         label.addEventListener('lostpointercapture', event => { if (drag?.pointerId === event.pointerId) stopDrag(true); });
         label.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); });
         label.addEventListener('keydown', event => {
           if ((event.key === 'Enter' || event.key === ' ') && (!trusted || event.isTrusted)) {
-            event.preventDefault(); choosing = kind; emit('Bấm đoạn văn để đặt lại mốc.');
+            event.preventDefault(); choosing = kind; emit('Bấm vào từ để đặt lại mốc.');
           }
         });
         handles[kind] = label; document.documentElement.append(label);
@@ -46,6 +46,79 @@
       }
       return -1;
     }
+    // Caret trả offset UTF-16; phân đoạn trên toàn bộ block để từ qua thẻ inline vẫn nguyên vẹn.
+    function pointBoundary(index, x, y, kind) {
+      const block = all[index];
+      let caret;
+      const labels = Object.values(handles);
+      try {
+        labels.forEach(label => { label.style.pointerEvents = 'none'; });
+        const position = document.caretPositionFromPoint?.(x, y);
+        caret = position ? { node: position.offsetNode, offset: position.offset } : null;
+        if (!caret) { const range = document.caretRangeFromPoint?.(x, y); if (range) caret = { node: range.startContainer, offset: range.startOffset }; }
+      } finally { labels.forEach(label => { label.style.pointerEvents = 'auto'; }); }
+      if (!caret || !block.nodes.includes(caret.node)) {
+        // Trình duyệt không cung cấp caret: giữ thao tác chọn đoạn dự phòng.
+        if (document.caretPositionFromPoint || document.caretRangeFromPoint) return null;
+        const node = kind === 'start' ? block.nodes[0] : block.nodes.at(-1);
+        return { node, offset: kind === 'start' ? 0 : node.length };
+      }
+      let text = ''; const positions = [];
+      for (const node of block.nodes) {
+        if (positions.length) {
+          const between = document.createRange(); between.setStartAfter(positions.at(-1).node); between.setEndBefore(node);
+          if (between.cloneContents().querySelector('br')) text += '\n';
+        }
+        positions.push({ node, from: text.length, to: text.length + node.length });
+        text += node.textContent;
+      }
+      let offset = positions.find(part => part.node === caret.node).from + caret.offset;
+      let segments;
+      if (globalThis.Intl?.Segmenter) {
+        let segmenter;
+        try { segmenter = new Intl.Segmenter(document.documentElement.lang || undefined, { granularity: 'word' }); }
+        catch { segmenter = new Intl.Segmenter(undefined, { granularity: 'word' }); }
+        segments = Array.from(segmenter.segment(text));
+      } else {
+        segments = Array.from(text.matchAll(/\s+|[\p{L}\p{N}\p{M}]+|[^\s]/gu), match => ({ index: match.index, segment: match[0] }));
+      }
+      const probe = kind === 'end' ? Math.max(0, offset - 1) : Math.min(offset, Math.max(0, text.length - 1));
+      const segment = segments.find(part => probe >= part.index && probe < part.index + part.segment.length);
+      if (segment) offset = kind === 'start' ? segment.index : segment.index + segment.segment.length;
+      for (const part of positions) {
+        if (offset >= part.from && offset <= part.to) return { node: part.node, offset: offset - part.from };
+      }
+      return null;
+    }
+    function boundaryRange() {
+      if (current?.range) return current.range.cloneRange();
+      const range = document.createRange();
+      range.setStart(all[start].nodes[0], 0);
+      const last = all[end].nodes.at(-1); range.setEnd(last, last.length);
+      return range;
+    }
+    function setBoundary(index, point, kind) {
+      if (!point || !current?.valid()) return false;
+      const range = boundaryRange(), candidate = document.createRange(), opposite = document.createRange();
+      candidate.setStart(point.node, point.offset); candidate.collapse(true);
+      if (kind === 'start') opposite.setStart(range.endContainer, range.endOffset);
+      else opposite.setStart(range.startContainer, range.startOffset);
+      opposite.collapse(true);
+      const order = candidate.compareBoundaryPoints(0, opposite);
+      if ((kind === 'start' && order >= 0) || (kind === 'end' && order <= 0)) {
+        emit('Mốc đầu phải trước mốc cuối; mốc cuối phải ở sau mốc đầu.', true); return false;
+      }
+      if (kind === 'start' && range.startContainer === point.node && range.startOffset === point.offset) return true;
+      if (kind === 'end' && range.endContainer === point.node && range.endOffset === point.offset) return true;
+      if (kind === 'start') range.setStart(point.node, point.offset);
+      else range.setEnd(point.node, point.offset);
+      let next;
+      try { next = D.fromSelection({ rangeCount: 1, isCollapsed: range.collapsed, getRangeAt: () => range }); }
+      catch (error) { emit(error.message, true); return false; }
+      if (kind === 'start') start = index; else end = index;
+      update(next, drag ? 'Đang chỉnh vùng chọn; thả để xác nhận.' : 'Đã cập nhật vùng chọn.');
+      return true;
+    }
     function beginDrag(event, kind, label) {
       if (closed || drag || choosing || (trusted && !event.isTrusted) || event.button !== 0 || event.isPrimary === false || !current?.valid()) return;
       event.preventDefault(); event.stopPropagation();
@@ -58,7 +131,7 @@
       if (!scroller || scroller === document.body || scroller === document.documentElement) scroller = null;
       drag = { kind, label, pointerId: event.pointerId, start, end, current, scroller, dirty: false, x: event.clientX, y: event.clientY };
       try { label.setPointerCapture(event.pointerId); } catch {}
-      label.style.cursor = 'grabbing'; emit('Kéo tới đoạn muốn lấy, thả để xác nhận. Esc để hủy.');
+      label.style.cursor = 'grabbing'; emit('Kéo tới từ muốn lấy, thả để xác nhận. Esc để hủy.');
       scrollFrame = requestAnimationFrame(autoScroll);
     }
     function moveBoundary() {
@@ -68,21 +141,7 @@
       if (!target || target.closest('[data-inkport]')) return;
       const index = blockAt(target, drag.x, drag.y);
       if (index < 0) return;
-      if ((drag.kind === 'start' && index > end) || (drag.kind === 'end' && index < start)) {
-        emit('Mốc đầu phải trước mốc cuối. Kéo về đoạn hợp lệ.', true); return;
-      }
-      if ((drag.kind === 'start' ? start : end) === index) return;
-      if (!current.valid()) return;
-      const nextStart = drag.kind === 'start' ? index : start, nextEnd = drag.kind === 'end' ? index : end;
-      let next;
-      if (drag.current.range) {
-        const range = drag.current.range.cloneRange();
-        if (drag.kind === 'start') range.setStart(all[nextStart].nodes[0], 0);
-        else { const node = all[nextEnd].nodes.at(-1); range.setEnd(node, node.length); }
-        next = D.fromSelection({ rangeCount: 1, isCollapsed: range.collapsed, getRangeAt: () => range });
-      } else next = D.snapshot(all.slice(nextStart, nextEnd + 1));
-      start = nextStart; end = nextEnd;
-      update(next, 'Đang chỉnh vùng chọn; thả để xác nhận.');
+      setBoundary(index, pointBoundary(index, drag.x, drag.y, drag.kind), drag.kind);
     }
     function moveDrag(event) {
       if (!drag || event.pointerId !== drag.pointerId || (trusted && !event.isTrusted)) return;
@@ -126,11 +185,13 @@
       } else {
         for (const range of ranges) for (const rect of range.getClientRects()) { const mark = document.createElement('div'); mark.dataset.inkport = 'mark'; mark.style.cssText = `position:fixed;pointer-events:none;z-index:2147483645;background:#faca5040;left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px`; document.documentElement.append(mark); marks.push(mark); }
       }
-      marker('start', ranges[0].getBoundingClientRect()); const last = ranges.at(-1).getBoundingClientRect(); marker('end', { left: last.left, top: last.bottom });
+      const firstRange = ranges[0].cloneRange(), lastRange = ranges.at(-1).cloneRange();
+      firstRange.collapse(true); lastRange.collapse(false);
+      marker('start', firstRange.getBoundingClientRect()); const last = lastRange.getBoundingClientRect(); marker('end', { left: last.left, top: last.bottom });
     }
     function update(next, message) { current = next; paint(); emit(message); }
     function detect() {
-      stopDrag(true, true); choosing = null; const result = D.detect(); all = D.blocks();
+      stopDrag(true, true); choosing = null; pendingStart = null; const result = D.detect(); all = D.blocks();
       if (!result.confident) { current = null; clear(); start = end = -1; emit('Không chắc đây là một chương. Hãy bôi đen nội dung hoặc chọn mốc đầu và cuối bằng cách bấm đoạn trên trang.', true); return; }
       start = all.findIndex(b => b.nodes[0] === result.blocks[0].nodes[0]); end = all.findIndex(b => b.nodes[0] === result.blocks.at(-1).nodes[0]);
       update(D.snapshot(all.slice(start, end + 1)), 'Đã nhận diện. Kiểm tra vùng tô vàng và hai mốc trước khi dịch.');
@@ -138,16 +199,27 @@
     function choose(event) {
       if (!choosing || (trusted && !event.isTrusted) || event.composedPath().some(node => node.dataset?.inkport)) return;
       const target = event.target;
-      // Prefer the nearest ancestor of the clicked element; an ancestor direct-text block must not steal a nested paragraph.
-      let index = -1;
-      for (let element = target; element && index < 0; element = element.parentElement) index = all.findIndex(block => block.element === element);
+      const index = blockAt(target, event.clientX, event.clientY);
       if (index < 0) { emit('Hãy bấm một đoạn văn hợp lệ trong trang.', true); return; }
       event.preventDefault(); event.stopImmediatePropagation();
-      if (choosing === 'start') { if (end >= 0 && index > end) { emit('Mốc đầu phải trước mốc cuối.', true); return; } start = index; }
-      else { if (start < 0 || index < start) { emit('Chọn mốc đầu trước; mốc cuối phải ở sau mốc đầu.', true); return; } end = index; }
-      choosing = null;
-      if (start >= 0 && end >= start) { const next = D.snapshot(all.slice(start, end + 1)); if (!next.valid()) { current = null; clear(); emit('DOM đã thay đổi. Hãy nhận diện lại.', true); return; } update(next, 'Đã cập nhật vùng chọn.'); }
-      else emit('Đã đặt mốc đầu. Tiếp tục chọn mốc cuối.');
+      if (current?.valid()) {
+        if (setBoundary(index, pointBoundary(index, event.clientX, event.clientY, choosing), choosing)) choosing = null;
+        return;
+      }
+      const point = pointBoundary(index, event.clientX, event.clientY, choosing);
+      if (!point) { emit('Hãy bấm vào chữ trong nội dung trang.', true); return; }
+      if (choosing === 'start') {
+        start = index; pendingStart = point; choosing = null;
+        emit('Đã đặt mốc đầu. Tiếp tục chọn mốc cuối.'); return;
+      }
+      if (!pendingStart || start < 0 || index < start) { emit('Chọn mốc đầu trước; mốc cuối phải ở sau mốc đầu.', true); return; }
+      const range = document.createRange(); range.setStart(pendingStart.node, pendingStart.offset); range.setEnd(point.node, point.offset);
+      if (range.collapsed) { emit('Mốc cuối phải ở sau mốc đầu.', true); return; }
+      try {
+        const next = D.fromSelection({ rangeCount: 1, isCollapsed: false, getRangeAt: () => range });
+        if (!next.valid()) { emit('DOM đã thay đổi. Hãy nhận diện lại.', true); return; }
+        end = index; choosing = null; pendingStart = null; update(next, 'Đã cập nhật vùng chọn.');
+      } catch (error) { emit(error.message, true); }
     }
     document.addEventListener('click', choose, true);
     document.addEventListener('pointermove', moveDrag, { capture: true, passive: false });
@@ -166,7 +238,7 @@
         if (closed) return;
         stopDrag(true, true);
         if (command === 'detect') detect();
-        if (command === 'start' || command === 'end') { if (!all.length) all = D.blocks(); choosing = command; emit(`Bấm đoạn văn để đặt mốc ${command === 'start' ? 'đầu' : 'cuối'}.`); }
+        if (command === 'start' || command === 'end') { if (!all.length) all = D.blocks(); choosing = command; emit(`Bấm vào từ để đặt mốc ${command === 'start' ? 'đầu' : 'cuối'}.`); }
         if (command === 'selection') try { const next = D.fromSelection(window.getSelection()); all = D.blocks(); start = all.findIndex(b => b.nodes[0] === next.blocks[0].nodes[0]); end = all.findIndex(b => b.nodes[0] === next.blocks.at(-1).nodes[0]); update(next, 'Đã lấy đúng phần văn bản bôi đen.'); } catch (error) { emit(error.message, true); }
       },
       close() { if (closed) return; closed = true; stopDrag(false, true); observer.disconnect(); document.removeEventListener('pointermove', moveDrag, true); document.removeEventListener('pointerup', endDrag, true); document.removeEventListener('pointercancel', endDrag, true); document.removeEventListener('keydown', keyDrag, true); document.removeEventListener('click', choose, true); window.removeEventListener('scroll', paint, true); window.removeEventListener('resize', paint); clear(); }
