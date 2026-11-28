@@ -23,7 +23,8 @@ export async function publishRelease({ tag, version, repository, directory, note
   const expected = [...downloadNames, 'SHA256SUMS.txt'];
   const sizes = new Map(await Promise.all(expected.map(async name => [name, (await stat(join(directory, name))).size])));
   // Liệt kê qua API để lỗi xác thực/mạng không bị hiểu nhầm là chưa có Release.
-  const releases = JSON.parse(run(['api', `repos/${repository}/releases?per_page=100`, '--paginate', '--slurp'])).flat();
+  const listReleases = () => JSON.parse(run(['api', `repos/${repository}/releases?per_page=100`, '--paginate', '--slurp'])).flat();
+  const releases = listReleases();
   const existing = releases.find(release => release.tag_name === tag);
   if (existing && !existing.draft) throw Error('Release đã public; hãy tạo phiên bản mới thay vì ghi đè.');
   if (existing?.assets?.some(asset => !expected.includes(asset.name)))
@@ -31,9 +32,13 @@ export async function publishRelease({ tag, version, repository, directory, note
   const latest = !releases.some(release => !release.draft && !release.prerelease && newerTag(release.tag_name, tag));
   if (!existing) run(['release', 'create', tag, '--repo', repository, '--verify-tag', '--draft',
     '--title', `InkPort ${tag}`, '--notes-file', notes]);
+  // Endpoint theo tag chỉ dành cho release đã công bố; draft phải được đọc theo ID.
+  const draft = existing ?? listReleases().find(release => release.tag_name === tag);
+  if (!draft?.draft || !Number.isSafeInteger(draft.id) || draft.id <= 0)
+    throw Error('Không tìm được draft hợp lệ sau khi tạo; chưa upload hay công bố.');
   run(['release', 'upload', tag, ...expected.map(name => join(directory, name)), '--repo', repository, '--clobber']);
-  const uploaded = JSON.parse(run(['api', `repos/${repository}/releases/tags/${tag}`]));
-  if (!uploaded.draft || !Number.isSafeInteger(uploaded.id) ||
+  const uploaded = JSON.parse(run(['api', `repos/${repository}/releases/${draft.id}`]));
+  if (!uploaded?.draft || uploaded.id !== draft.id || uploaded.tag_name !== tag || !Array.isArray(uploaded.assets) ||
       uploaded.assets.length !== expected.length ||
       expected.some(name => {
         const matches = uploaded.assets.filter(asset => asset.name === name);

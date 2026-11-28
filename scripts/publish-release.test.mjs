@@ -2,33 +2,47 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm, readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { downloadNames } from './release-assets.mjs';
 import { publishRelease } from './publish-release.mjs';
 
-async function fixture(t, { releases = [], failUpload = false, badUpload = false, networkError = false } = {}) {
+async function fixture(t, { releases = [], failUpload = false, badUpload = false, networkError = false,
+  createdDraft = { id: 42, tag_name: 'v0.2.0', draft: true, assets: [] },
+  uploadedOverrides = {}, failRead = false, failDiscovery = false } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'inkport-publish-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   for (const name of downloadNames) await writeFile(join(directory, name), name);
   const calls = [], remote = [];
+  let created = false;
   const run = args => {
     calls.push(args);
     if (args[0] === 'api' && args[1].includes('?per_page=')) {
       if (networkError) throw Error('offline');
-      return JSON.stringify([releases]);
+      if (created && failDiscovery) throw Error('discovery failed');
+      return JSON.stringify([created ? [...releases, ...(createdDraft ? [createdDraft] : [])] : releases]);
+    }
+    if (args[0] === 'release' && args[1] === 'create') {
+      created = true;
+      return 'https://github.com/WalterNg/inkport/releases/tag/v0.2.0';
     }
     if (args[0] === 'release' && args[1] === 'upload') {
       if (failUpload) throw Error('upload interrupted');
-      for (const name of [...downloadNames, 'SHA256SUMS.txt']) {
-        const bytes = readFileSync(join(directory, name)).length;
-        remote.push({ name, size: bytes, state: 'uploaded' });
+      for (const file of args.slice(3, args.indexOf('--repo'))) {
+        remote.push({ name: basename(file), size: readFileSync(file).length, state: 'uploaded' });
       }
       if (badUpload) remote.pop();
+      return '';
     }
     if (args[0] === 'api' && args[1].includes('/tags/'))
-      return JSON.stringify({ id: 42, draft: true, assets: remote });
-    return '';
+      throw Error('gh: Not Found (HTTP 404)');
+    const draft = created ? createdDraft : releases.find(release => release.tag_name === 'v0.2.0');
+    if (args[0] === 'api' && args[1] === `repos/WalterNg/inkport/releases/${draft?.id}`) {
+      if (failRead) throw Error('read failed');
+      return JSON.stringify({ ...draft, assets: remote, ...uploadedOverrides });
+    }
+    if (args.includes('PATCH')) return '';
+    throw Error(`Lệnh ngoài dự kiến: ${JSON.stringify(args)}`);
   };
   return {
     directory, calls,
@@ -40,6 +54,9 @@ async function fixture(t, { releases = [], failUpload = false, badUpload = false
 }
 
 const patch = calls => calls.find(args => args.includes('PATCH'));
+const expectedUpload = directory => ['release', 'upload', 'v0.2.0',
+  ...[...downloadNames, 'SHA256SUMS.txt'].map(name => join(directory, name)),
+  '--repo', 'WalterNg/inkport', '--clobber'];
 
 test('Tạo draft, upload đủ file rồi mới công bố bản đầu tiên và đặt Latest', async t => {
   const f = await fixture(t);
@@ -50,18 +67,60 @@ test('Tạo draft, upload đủ file rồi mới công bố bản đầu tiên v
   assert.ok(createAt >= 0 && uploadAt > createAt && publishAt > uploadAt);
   assert.ok(f.calls[createAt].includes('--draft'));
   assert.ok(f.calls[createAt].includes('--verify-tag'));
+  assert.deepEqual(f.calls[uploadAt], expectedUpload(f.directory));
   assert.ok(patch(f.calls).includes('make_latest=true'));
   assert.ok(patch(f.calls).includes('prerelease=false'));
+  assert.ok(f.calls.some(args => args[0] === 'api' && args[1] === 'repos/WalterNg/inkport/releases/42'));
+  assert.equal(f.calls.some(args => args.some(arg => arg.includes('/tags/'))), false);
   assert.ok((await readFile(join(f.directory, 'SHA256SUMS.txt'), 'utf8')).includes('InkPort-extension.zip'));
 });
 
 test('Khôi phục draft upload dở và bỏ trạng thái prerelease', async t => {
-  const f = await fixture(t, { releases: [{ tag_name: 'v0.2.0', draft: true, prerelease: true,
+  const f = await fixture(t, { releases: [{ id: 73, tag_name: 'v0.2.0', draft: true, prerelease: true,
     assets: [{ name: downloadNames[0] }] }] });
   await f.publish();
   assert.equal(f.calls.some(args => args[1] === 'create'), false);
   assert.ok(patch(f.calls).includes('draft=false'));
   assert.ok(patch(f.calls).includes('prerelease=false'));
+  assert.ok(patch(f.calls).includes('repos/WalterNg/inkport/releases/73'));
+  assert.deepEqual(f.calls.find(args => args[1] === 'upload'), expectedUpload(f.directory));
+});
+
+test('Không upload nếu draft mới không tìm được hoặc có ID không hợp lệ', async t => {
+  for (const createdDraft of [null, { id: '42', tag_name: 'v0.2.0', draft: true },
+    { id: 0, tag_name: 'v0.2.0', draft: true }, { id: 42, tag_name: 'v0.2.0', draft: false }]) {
+    const f = await fixture(t, { createdDraft });
+    await assert.rejects(f.publish(), /draft hợp lệ/);
+    assert.equal(f.calls.some(args => args[1] === 'upload'), false);
+    assert.equal(patch(f.calls), undefined);
+  }
+});
+
+test('Lỗi API khi tìm draft vừa tạo không dẫn tới upload hay công bố', async t => {
+  const f = await fixture(t, { failDiscovery: true });
+  await assert.rejects(f.publish(), /discovery failed/);
+  assert.ok(f.calls.some(args => args[1] === 'create'));
+  assert.equal(f.calls.some(args => args[1] === 'upload'), false);
+  assert.equal(patch(f.calls), undefined);
+});
+
+test('Draft có sẵn nhưng ID không hợp lệ không được upload hay công bố', async t => {
+  for (const id of [undefined, '73', 0, -1, Number.MAX_SAFE_INTEGER + 1]) {
+    const f = await fixture(t, { releases: [{ id, tag_name: 'v0.2.0', draft: true, assets: [] }] });
+    await assert.rejects(f.publish(), /draft hợp lệ/);
+    assert.equal(f.calls.some(args => args[0] === 'release'), false);
+    assert.equal(patch(f.calls), undefined);
+  }
+});
+
+test('Không công bố nếu đọc lại draft lỗi hoặc sai ID, tag, trạng thái hay danh sách file', async t => {
+  for (const options of [{ failRead: true }, ...[
+    { id: 99 }, { tag_name: 'v0.1.0' }, { draft: false }, { assets: null },
+  ].map(uploadedOverrides => ({ uploadedOverrides }))]) {
+    const f = await fixture(t, options);
+    await assert.rejects(f.publish(), /read failed|chưa công bố/);
+    assert.equal(patch(f.calls), undefined);
+  }
 });
 
 test('Release đã công khai hoặc draft chứa file ngoài danh sách không bị sửa', async t => {
