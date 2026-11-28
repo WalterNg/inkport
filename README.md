@@ -42,9 +42,15 @@ InkPort giúp bạn dịch truyện Trung–Việt mà bớt phải chuyển tab
 
 ## Tải bản dùng thử
 
-Mở mục **Releases** của repository này, chọn bản phát hành mới nhất và tải **cả ứng dụng InkPort lẫn extension Chrome**.
+Bạn cần tải **2 phần**: ứng dụng InkPort cho máy tính và extension cho Chrome.
 
-Nếu Releases chưa có bộ cài, mở **Actions → Build Inkport companion (unsigned)**, chọn lần build thành công rồi tải gói trong **Artifacts**. Giải nén gói tải về để lấy bộ cài và ZIP extension. Workflow hiện tạo artifact; bộ cài cần được đính kèm vào Releases riêng.
+### Cách 1: Tải từ Releases
+
+1. Ở trang chính của repository trên GitHub, mở mục **Releases**.
+2. Chọn bản phát hành mới nhất có nhãn **Latest**, rồi tìm danh sách file **Assets**.
+3. Tải **bộ cài ứng dụng** phù hợp với máy theo bảng dưới đây.
+4. Tải thêm file **`InkPort-extension-*.zip`** trong cùng bản phát hành. Dấu `*` là số phiên bản trong tên file thực tế.
+5. Mở thư mục **Downloads / Tải xuống** trên máy. Khi đã có cả bộ cài và ZIP extension, làm tiếp phần [Cài đặt và kết nối](#cài-đặt-và-kết-nối).
 
 | Thiết bị | File cần tải |
 | --- | --- |
@@ -52,6 +58,24 @@ Nếu Releases chưa có bộ cài, mở **Actions → Build Inkport companion (
 | macOS Apple Silicon — M1, M2, M3… | File `.dmg` có `arm64` trong tên |
 | macOS Intel | File `.dmg` có `x64` trong tên |
 | Extension Chrome — cần cho cả Windows và macOS | File `InkPort-extension-*.zip` |
+
+Nếu chưa biết loại chip của máy Mac, mở menu **Apple → About This Mac / Giới thiệu về máy Mac này**: máy ghi **Apple M…** chọn `arm64`; máy ghi **Intel** chọn `x64`.
+
+### Cách 2: Tải từ Actions nếu Releases chưa có bộ cài
+
+1. Đăng nhập GitHub, mở tab **Actions** của repository.
+2. Trong danh sách workflow, chọn **Build Inkport companion (unsigned)**.
+3. Mở một lần build đã hoàn tất thành công, rồi tìm phần **Artifacts** trong trang tổng kết.
+4. Tải đúng gói dành cho máy của bạn:
+
+   | Thiết bị | Tên artifact |
+   | --- | --- |
+   | Windows x64 | `Inkport-win-x64-unsigned` |
+   | macOS Apple Silicon | `Inkport-mac-arm64-unsigned` |
+   | macOS Intel | `Inkport-mac-x64-unsigned` |
+
+5. Giải nén ZIP artifact vừa tải. Bên trong có bộ cài `.exe` hoặc `.dmg` và file **`InkPort-extension-*.zip`**; hãy giữ cả hai. File ZIP extension này cần được giải nén thêm ở bước cài extension bên dưới.
+6. Làm tiếp phần [Cài đặt và kết nối](#cài-đặt-và-kết-nối). Nếu chưa có lần build thành công hoặc artifact đã hết hạn, chờ người duy trì cung cấp bản tải mới.
 
 Bạn không cần cài Node.js, npm hoặc dùng Terminal. Nút **Code → Download ZIP** tải mã nguồn, không phải bộ cài ứng dụng.
 
@@ -61,14 +85,25 @@ Bạn không cần cài Node.js, npm hoặc dùng Terminal. Nút **Code → Down
 
 ### 1. Cài ứng dụng InkPort
 
-- **Windows:** mở file `.exe` và làm theo hướng dẫn cài đặt.
-- **macOS:** mở file `.dmg`, kéo InkPort vào **Applications**, sau đó mở ứng dụng. Nếu macOS chặn mở, kiểm tra thông báo trong **System Settings → Privacy & Security**.
+**Windows:**
+
+1. Mở thư mục **Downloads / Tải xuống**, bấm đúp vào bộ cài InkPort có đuôi `.exe`.
+2. Làm theo hướng dẫn trong cửa sổ cài đặt và đợi cài xong.
+3. Mở **InkPort** từ menu **Start** hoặc chọn mở ứng dụng ở bước cuối của bộ cài.
+
+**macOS:**
+
+1. Mở file `.dmg` đã tải đúng loại chip của máy.
+2. Kéo biểu tượng **InkPort** vào thư mục **Applications** trong cửa sổ vừa mở.
+3. Mở **Applications**, rồi mở **InkPort**. Nếu macOS chặn mở, kiểm tra thông báo trong **System Settings → Privacy & Security**.
 
 Giữ ứng dụng chạy trong lúc dùng extension. Đóng cửa sổ vẫn giữ InkPort chạy nền; bạn có thể mở lại từ biểu tượng trên thanh menu hoặc khay hệ thống. Chọn **Thoát** để dừng ứng dụng.
 
 ### 2. Đăng nhập ChatGPT
 
-Trong InkPort, bấm **Đăng nhập ChatGPT**. Hoàn tất đăng nhập và cấp quyền trên trang OpenAI mở trong trình duyệt, rồi quay lại InkPort để kiểm tra trạng thái kết nối.
+1. Trong cửa sổ InkPort, bấm **Đăng nhập ChatGPT**.
+2. Đăng nhập và cấp quyền trên trang OpenAI mở trong trình duyệt.
+3. Quay lại cửa sổ InkPort và kiểm tra mục **Kết nối ChatGPT** đã hiển thị tài khoản của bạn.
 
 Bạn không cần nhập mật khẩu ChatGPT trực tiếp vào InkPort hoặc cung cấp API key cho bản dùng thử hiện tại.
 
@@ -76,11 +111,11 @@ Bạn không cần nhập mật khẩu ChatGPT trực tiếp vào InkPort hoặc
 
 ### 3. Cài extension Chrome
 
-1. Giải nén file `InkPort-extension-*.zip` vào một thư mục bạn sẽ giữ lại.
+1. Tìm file `InkPort-extension-*.zip` đã tải và giải nén vào một thư mục bạn sẽ giữ lại. Nếu tải từ Actions, đây là ZIP extension nằm bên trong ZIP artifact đã giải nén.
 2. Trong Chrome, mở `chrome://extensions`.
 3. Bật **Developer mode / Chế độ dành cho nhà phát triển**.
 4. Bấm **Load unpacked / Tải tiện ích đã giải nén**.
-5. Chọn thư mục extension có file `manifest.json` ngay bên trong.
+5. Chọn thư mục extension đã giải nén, có file `manifest.json` ngay bên trong; không chọn file ZIP. Nếu chưa thấy `manifest.json`, mở tiếp thư mục con cho tới khi thấy file này rồi chọn thư mục chứa nó.
 6. Ghim InkPort lên thanh công cụ để tiện mở khi đọc truyện.
 
 Extension hiện chưa có trên Chrome Web Store. Cần Chrome 124 trở lên.
@@ -88,8 +123,8 @@ Extension hiện chưa có trên Chrome Web Store. Cần Chrome 124 trở lên.
 ### 4. Ghép extension với ứng dụng
 
 1. Trong ứng dụng InkPort, mở **Ghép extension / Quản lý extension** và bấm **Tạo mã ghép**.
-2. Mở **Tùy chọn / Options** của extension InkPort trong Chrome.
-3. Dán mã và bấm **Ghép nối**.
+2. Sao chép mã vừa tạo. Trong Chrome, mở `chrome://extensions`, tìm InkPort và mở **Chi tiết / Details → Tùy chọn tiện ích / Extension options**.
+3. Dán mã vào ô mã ghép, bấm **Ghép nối** và đợi thông báo thành công. Quay lại ứng dụng InkPort để kiểm tra mục ghép extension đã hoàn tất.
 
 Mã ghép dùng một lần và hết hạn sau 10 phút. Sau khi ghép thành công, bạn không cần ghép lại mỗi lần mở ứng dụng.
 
