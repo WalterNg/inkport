@@ -9,6 +9,13 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/WalterNg/inkport/releases/latest/download/InkPort-Windows-x64.exe"><img src="https://img.shields.io/badge/Tải_cho-Windows_x64-214B3C?style=for-the-badge" alt="Tải cho Windows x64"></a>
+  <a href="https://github.com/WalterNg/inkport/releases/latest/download/InkPort-macOS-arm64.dmg"><img src="https://img.shields.io/badge/Tải_cho-Mac_Apple_Silicon-214B3C?style=for-the-badge" alt="Tải cho Mac Apple Silicon"></a>
+  <a href="https://github.com/WalterNg/inkport/releases/latest/download/InkPort-macOS-x64.dmg"><img src="https://img.shields.io/badge/Tải_cho-Mac_Intel-214B3C?style=for-the-badge" alt="Tải cho Mac Intel"></a>
+  <a href="https://github.com/WalterNg/inkport/releases/latest/download/InkPort-extension.zip"><img src="https://img.shields.io/badge/Tải-Chrome_extension-A43E35?style=for-the-badge" alt="Tải extension Chrome"></a>
+</p>
+
+<p align="center">
   <img src="https://img.shields.io/badge/status-preview-A43E35?style=flat-square" alt="Bản dùng thử">
   <img src="https://img.shields.io/badge/desktop-Windows%20%7C%20macOS-214B3C?style=flat-square" alt="Windows và macOS">
   <img src="https://img.shields.io/badge/extension-Chrome-214B3C?style=flat-square" alt="Extension Chrome">
@@ -44,38 +51,22 @@ InkPort giúp bạn dịch truyện Trung–Việt mà bớt phải chuyển tab
 
 Bạn cần tải **2 phần**: ứng dụng InkPort cho máy tính và extension cho Chrome.
 
-### Cách 1: Tải từ Releases
-
-1. Ở trang chính của repository trên GitHub, mở mục **Releases**.
-2. Chọn bản phát hành mới nhất có nhãn **Latest**, rồi tìm danh sách file **Assets**.
-3. Tải **bộ cài ứng dụng** phù hợp với máy theo bảng dưới đây.
-4. Tải thêm file **`InkPort-extension-*.zip`** trong cùng bản phát hành. Dấu `*` là số phiên bản trong tên file thực tế.
-5. Mở thư mục **Downloads / Tải xuống** trên máy. Khi đã có cả bộ cài và ZIP extension, làm tiếp phần [Cài đặt và kết nối](#cài-đặt-và-kết-nối).
+1. Bấm **Tải cho Windows**, **Tải cho Mac Apple Silicon** hoặc **Tải cho Mac Intel** ở đầu trang, đúng với máy của bạn. File bộ cài sẽ được tải trực tiếp.
+2. Bấm thêm **Tải Chrome extension** để tải file `InkPort-extension.zip`.
+3. Mở thư mục **Downloads / Tải xuống** trên máy và làm tiếp phần [Cài đặt và kết nối](#cài-đặt-và-kết-nối).
 
 | Thiết bị | File cần tải |
 | --- | --- |
-| Windows x64 | Bộ cài `.exe` |
-| macOS Apple Silicon — M1, M2, M3… | File `.dmg` có `arm64` trong tên |
-| macOS Intel | File `.dmg` có `x64` trong tên |
-| Extension Chrome — cần cho cả Windows và macOS | File `InkPort-extension-*.zip` |
+| Windows x64 | [InkPort-Windows-x64.exe](https://github.com/WalterNg/inkport/releases/latest/download/InkPort-Windows-x64.exe) |
+| macOS Apple Silicon — M1, M2, M3… | [InkPort-macOS-arm64.dmg](https://github.com/WalterNg/inkport/releases/latest/download/InkPort-macOS-arm64.dmg) |
+| macOS Intel | [InkPort-macOS-x64.dmg](https://github.com/WalterNg/inkport/releases/latest/download/InkPort-macOS-x64.dmg) |
+| Extension Chrome — cần cho cả Windows và macOS | [InkPort-extension.zip](https://github.com/WalterNg/inkport/releases/latest/download/InkPort-extension.zip) |
 
 Nếu chưa biết loại chip của máy Mac, mở menu **Apple → About This Mac / Giới thiệu về máy Mac này**: máy ghi **Apple M…** chọn `arm64`; máy ghi **Intel** chọn `x64`.
 
-### Cách 2: Tải từ Actions nếu Releases chưa có bộ cài
+Các nút luôn trỏ tới bản phát hành mới nhất; không cần đăng nhập GitHub hoặc tải qua Actions. Bạn cũng có thể mở [tất cả bản phát hành](https://github.com/WalterNg/inkport/releases) để tải phiên bản cụ thể và file checksum `SHA256SUMS.txt`.
 
-1. Đăng nhập GitHub, mở tab **Actions** của repository.
-2. Trong danh sách workflow, chọn **Build Inkport companion (unsigned)**.
-3. Mở một lần build đã hoàn tất thành công, rồi tìm phần **Artifacts** trong trang tổng kết.
-4. Tải đúng gói dành cho máy của bạn:
-
-   | Thiết bị | Tên artifact |
-   | --- | --- |
-   | Windows x64 | `Inkport-win-x64-unsigned` |
-   | macOS Apple Silicon | `Inkport-mac-arm64-unsigned` |
-   | macOS Intel | `Inkport-mac-x64-unsigned` |
-
-5. Giải nén ZIP artifact vừa tải. Bên trong có bộ cài `.exe` hoặc `.dmg` và file **`InkPort-extension-*.zip`**; hãy giữ cả hai. File ZIP extension này cần được giải nén thêm ở bước cài extension bên dưới.
-6. Làm tiếp phần [Cài đặt và kết nối](#cài-đặt-và-kết-nối). Nếu chưa có lần build thành công hoặc artifact đã hết hạn, chờ người duy trì cung cấp bản tải mới.
+Nếu nút tải báo **Not Found**, hãy kiểm tra mục Releases: bản phát hành đầu tiên có thể chưa hoàn tất. Các nút chỉ hoạt động sau khi có một Release được công bố kèm đủ bộ cài.
 
 Bạn không cần cài Node.js, npm hoặc dùng Terminal. Nút **Code → Download ZIP** tải mã nguồn, không phải bộ cài ứng dụng.
 
@@ -111,7 +102,7 @@ Bạn không cần nhập mật khẩu ChatGPT trực tiếp vào InkPort hoặc
 
 ### 3. Cài extension Chrome
 
-1. Tìm file `InkPort-extension-*.zip` đã tải và giải nén vào một thư mục bạn sẽ giữ lại. Nếu tải từ Actions, đây là ZIP extension nằm bên trong ZIP artifact đã giải nén.
+1. Tìm file `InkPort-extension.zip` đã tải và giải nén vào một thư mục bạn sẽ giữ lại.
 2. Trong Chrome, mở `chrome://extensions`.
 3. Bật **Developer mode / Chế độ dành cho nhà phát triển**.
 4. Bấm **Load unpacked / Tải tiện ích đã giải nén**.
@@ -194,6 +185,8 @@ npm start
 Đóng gói extension bằng `npm run package:extension`; đóng gói ứng dụng bằng `npm run package:mac` trên macOS hoặc `npm run package:win` trên Windows. Bộ cài và ZIP nằm trong `dist/releases`. Để nạp extension trực tiếp từ bản build, làm theo bước **Load unpacked** ở trên và chọn thư mục `dist/inkport-extension`.
 
 Dependency build dùng `@electron/asar` đã vá và override `minimatch` 9/10 lên 11.0.1 để xử lý cảnh báo bảo mật trong `electron-builder` và `@electron/universal`. Giữ override cho tới khi dependency upstream dùng phiên bản đã vá, rồi chạy lại audit và kiểm tra đóng gói trước khi bỏ.
+
+Người duy trì xem [hướng dẫn phát hành](.github/RELEASING.md) để tạo phiên bản mới. GitHub Actions được giữ lại để tự build Windows/macOS và đính kèm bộ cài vào Releases; người dùng tải trực tiếp bằng các nút ở đầu trang.
 
 ---
 

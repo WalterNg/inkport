@@ -7,7 +7,7 @@ Inkport là ứng dụng Windows/macOS có cửa sổ thiết lập riêng và b
 1. Lấy bộ cài tương ứng từ gói phát hành: Windows x64 `.exe`; macOS Apple Silicon arm64 hoặc Intel x64 `.dmg`. Đây là **build chưa ký và chưa notarize**. Windows có thể hiển thị cảnh báo nhà phát hành chưa xác định; macOS có thể yêu cầu cho phép mở trong Cài đặt hệ thống → Quyền riêng tư & Bảo mật. Chỉ mở bản nhận từ nguồn bạn tin cậy. Chưa có cập nhật binary tự động.
 2. Windows: chạy bộ cài theo tài khoản hiện tại. macOS: mở DMG, kéo Inkport vào Applications rồi mở Inkport.
 3. Trong Inkport, bấm **Đăng nhập ChatGPT**. Chỉ màn hình đăng nhập mở bằng trình duyệt mặc định. Khi trình duyệt báo hoàn tất, trở lại cửa sổ Inkport để kiểm tra quyền và trạng thái phiên.
-4. Giải nén `Inkport-extension-0.1.3.zip`. Trong Chrome mở trang Extensions, bật Developer mode, chọn Load unpacked và chọn thư mục giải nén có `manifest.json` ngay tại gốc. Extension chưa phát hành trên Chrome Web Store.
+4. Tải `InkPort-extension.zip` từ cùng GitHub Release và giải nén. Trong Chrome mở trang Extensions, bật Developer mode, chọn Load unpacked và chọn thư mục giải nén có `manifest.json` ngay tại gốc. Extension chưa phát hành trên Chrome Web Store.
 5. Trong ứng dụng Inkport bấm **Tạo mã ghép**. Mở Tùy chọn extension, dán mã và bấm **Ghép nối**. Mã dùng một lần, hết hạn sau 10 phút.
 6. Mở trang chương truyện HTTP(S), bấm biểu tượng extension, kiểm tra vùng nguyên tác và prompt, chọn model rồi bấm **Dịch**. Inkport không tự gửi bản dịch khi khởi động, đăng nhập hoặc ghép.
 
@@ -33,6 +33,6 @@ Nếu cổng 1455 bận, Inkport báo lỗi trong cửa sổ, không dùng hoặ
 
 Tại gốc repository: `npm ci`, `node node_modules/electron/install.js`, `npm test`, `npm start`. Backend độc lập Electron ở `packages/backend`, extension ở `apps/extension`; frontend của companion chỉ tải file cục bộ, sandbox/contextIsolation và không có Node. HTTP companion chỉ mở OAuth callback và bridge đã ghép, không mở web admin hoặc fixture.
 
-`npm run package:mac -- --arch=arm64` (hoặc `--arch=x64`), `npm run package:win -- --arch=x64`, `npm run package:extension`. Gói nằm trong `dist/releases`. `node scripts/verify-release.mjs` kiểm allowlist stage và app.asar. Build dùng Electron 45.5.0, electron-builder 26.18.0, không tự ký, không publish. Workflow GitHub build từng nền tảng khi được dispatch hoặc có tag; không được xem là đã kiểm Windows trước khi runner Windows thực sự thành công.
+`npm run package:mac -- --arch=arm64` (hoặc `--arch=x64`), `npm run package:win -- --arch=x64`, `npm run package:extension`. Gói local nằm trong `dist/releases`. `node scripts/verify-release.mjs` kiểm allowlist stage và app.asar. Build dùng Electron 45.5.0, electron-builder 26.18.0, không tự ký; lệnh local không publish. Workflow `release.yml` build cả ba nền tảng và tự công bố Release khi push tag `vX.Y.Z` khớp root package.json. Xem [hướng dẫn phát hành](../../.github/RELEASING.md). Không xem là đã kiểm Windows trước khi runner Windows thực sự thành công.
 
 Test tự động bao gồm storage, race logout/refresh/callback/write, revoke, HTTP/Origin/Host, bridge/streaming, IPC, lifecycle và hành vi extension kéo vùng/prompt. `node_modules/.bin/electron apps/desktop/tests/electron-smoke.mjs` chạy smoke Electron thật với thư mục profile tạm, không đăng nhập hoặc dịch. Lần chạy thật với tài khoản, phê duyệt OAuth và dịch do người dùng tự kiểm tra.

@@ -12,7 +12,8 @@
     "apps/extension"
   ],
   "scripts": {
-    "test": "npm test --workspaces --if-present",
+    "test": "npm test --workspaces --if-present && npm run test:release",
+    "test:release": "node --test scripts/release-assets.test.mjs scripts/publish-release.test.mjs",
     "start": "npm start --workspace @inkport/desktop",
     "package:mac": "node scripts/package-release.mjs mac",
     "package:win": "node scripts/package-release.mjs win",
