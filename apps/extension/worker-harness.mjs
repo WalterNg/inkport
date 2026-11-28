@@ -9,6 +9,7 @@ export function workerHarness(request = async url => Response.json(url.endsWith(
     onMessage: { addListener: fn => handlers.message = fn }, onConnect: { addListener: fn => handlers.connect = fn } },
     storage: { local: { setAccessLevel: async v => writes.push(v),
       get: async key => { if (storageFailure) throw Error('storage failed'); return { [key]: structuredClone(storage[key]) }; },
+      remove: async key => { if (storageFailure) throw Error('storage failed'); delete storage[key]; },
       set: async value => { if (storageFailure) throw Error('storage failed'); await tick(); Object.assign(storage, structuredClone(value)); writes.push(value); } } },
     action: { onClicked: { addListener: fn => handlers.action = fn } }, scripting: { insertCSS: async () => {}, executeScript: async () => {} } };
   vm.runInNewContext(code, { chrome, AbortController, AbortSignal, TextDecoder, setInterval: () => 1, clearInterval() {}, setTimeout, clearTimeout, URL,

@@ -78,8 +78,10 @@ test('Đăng nhập xác minh chữ ký và scope; token chỉ lưu file 0600, s
   const status = await connection.callback(new URLSearchParams({ client_id: clientId, code: 'code', state: pendingState }));
   assert.equal(status.enabled, true);
   assert.equal(JSON.stringify(status).includes('secret'), false);
-  assert.equal((await stat(join(connection.dataDir, 'connection.json'))).mode & 0o777, 0o600);
-  assert.equal((await stat(connection.dataDir)).mode & 0o777, 0o700);
+  // Mode POSIX không biểu diễn ACL Windows; companion kiểm kho mã hóa riêng.
+  if (process.platform !== 'win32') assert.equal((await stat(join(connection.dataDir, 'connection.json'))).mode & 0o777, 0o600);
+  // Mode POSIX không biểu diễn ACL Windows; companion kiểm kho mã hóa riêng.
+  if (process.platform !== 'win32') assert.equal((await stat(connection.dataDir)).mode & 0o777, 0o700);
   assert.equal(JSON.parse(await readFile(join(connection.dataDir, 'connection.json'))).client_id, clientId);
   const returning = new URL(connection.begin());
   assert.equal(returning.searchParams.get('client_id'), clientId);

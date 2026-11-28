@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID, createHash, createPublicKey, verify, timingSafeEqual } from 'node:crypto';
-import { mkdir, readFile, writeFile, rename, chmod } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, rename, chmod, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const ISSUER = 'https://auth.openai.com';
@@ -57,7 +57,8 @@ export async function verifyIdentity(jwt, { clientId, nonce, jwks, subject, now 
 }
 
 export class ChatGPTConnection {
-  constructor({ dataDir, redirectUri, request = fetch }) {
+  constructor({ dataDir, redirectUri, request = fetch, profileStore }) {
+    this.profileStore = profileStore; this.generation = 0; this.persistence = Promise.resolve(); this.sessionAbort = new AbortController(); this.deletionPending = false;
     this.dataDir = dataDir; this.redirectUri = redirectUri; this.request = request;
     this.profile = null; this.pending = null; this.busy = false; this.connecting = false; this.lastError = null;
     this.refreshing = null; this.refreshFailure = null; this.refreshCandidate = null;
@@ -71,16 +72,61 @@ export class ChatGPTConnection {
     this.registration = await this.read('registration.json');
   }
   async read(file) {
+    if (file === 'connection.json' && this.profileStore) return this.profileStore.read();
     try { return JSON.parse(await readFile(join(this.dataDir, file), 'utf8')); }
     catch (e) { if (e.code === 'ENOENT') return null; throw new Error('Không đọc được cấu hình cục bộ; kiểm tra file trong .local.'); }
   }
-  async save(file, data) {
+  enqueue(job) {
+    const result = this.persistence.catch(() => {}).then(job); this.persistence = result; return result;
+  }
+  checkGeneration(generation) {
+    if (generation !== this.generation) throw new PublicError('Phiên đã bị hủy. Hãy đăng nhập lại.', 401, 'session_cancelled');
+  }
+  save(file, data, generation = this.generation) {
+    return this.enqueue(async () => {
+      this.checkGeneration(generation);
+      if (file === 'connection.json' && this.profileStore) return this.profileStore.save(data);
+      await this.writeJSON(file, data);
+    });
+  }
+  async writeJSON(file, data) {
     const target = join(this.dataDir, file), tmp = `${target}.${randomUUID()}.tmp`;
     await writeFile(tmp, JSON.stringify(data), { mode: 0o600, flag: 'wx' });
-    await rename(tmp, target); await chmod(target, 0o600);
+    try { await rename(tmp, target); await chmod(target, 0o600); }
+    finally { await rm(tmp, { force: true }); }
+  }
+  remove(file) {
+    return this.enqueue(() => file === 'connection.json' && this.profileStore ? this.profileStore.remove() : rm(join(this.dataDir, file), { force: true }));
+  }
+  cancel() {
+    this.generation++; this.pending = null; this.sessionAbort.abort(); this.sessionAbort = new AbortController();
+    this.refreshCandidate = null; this.refreshFailure = null;
+  }
+  async logout() {
+    const previous = this.profile ? { ...this.profile, ...(this.refreshCandidate?.tokens?.refresh_token ? { refresh_token: this.refreshCandidate.tokens.refresh_token } : {}) } : null;
+    this.cancel(); this.profile = null; this.lastError = null;
+    this.deletionPending = true;
+    try { await this.remove('connection.json'); this.deletionPending = false; }
+    catch { throw new PublicError('Chưa xóa được phiên trên đĩa. Bấm Đăng xuất để thử lại trước khi đóng Inkport.', 503); }
+    let revoked = false;
+    if (previous) {
+      try {
+        const discovery = await this.json(`${ISSUER}/.well-known/openid-configuration`);
+        const endpoint = new URL(discovery.revocation_endpoint);
+        if (discovery.issuer !== ISSUER || endpoint.origin !== ISSUER || endpoint.username || endpoint.password || endpoint.hash)
+          throw Error('Endpoint không hợp lệ');
+        const response = await this.request(endpoint.href, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ client_id: previous.client_id, token: previous.refresh_token || previous.access_token,
+            token_type_hint: previous.refresh_token ? 'refresh_token' : 'access_token' }) });
+        revoked = response.ok;
+      } catch {}
+    }
+    return { localCleared: true, remoteRevoked: revoked,
+      message: revoked ? 'Đã đăng xuất và thu hồi phiên từ xa.' : 'Đã xóa phiên trên máy. Chưa xác nhận thu hồi từ xa; bạn có thể quản lý quyền trong ChatGPT.' };
   }
   status() {
-    return { connected: Boolean(this.profile), enabled: this.profile?.scopes?.includes(DIRECT) ?? false,
+    return { deletionPending: this.deletionPending, connected: Boolean(this.profile), enabled: this.profile?.scopes?.includes(DIRECT) ?? false,
       expired: Boolean(this.profile && this.profile.expires_at <= Date.now() + 30000),
       email: this.profile?.identity?.email ?? '', pending: Boolean(this.pending) || this.connecting, busy: this.busy,
       error: this.lastError };
@@ -106,7 +152,7 @@ export class ChatGPTConnection {
     return this.authorize();
   }
   async refreshSession() {
-    const previous = this.profile;
+    const previous = this.profile, generation = this.generation;
     try {
       if (!this.refreshCandidate) {
         const requestedAt = Date.now();
@@ -115,6 +161,7 @@ export class ChatGPTConnection {
           body: new URLSearchParams({ grant_type: 'refresh_token', client_id: previous.client_id,
             refresh_token: previous.refresh_token, resource: RESOURCE }) });
         // Giữ kết quả đã xoay token để thử lại xác minh/lưu, không dùng lại refresh token cũ.
+        this.checkGeneration(generation);
         this.refreshCandidate = { tokens, requestedAt };
       }
       const { tokens, requestedAt } = this.refreshCandidate;
@@ -134,9 +181,12 @@ export class ChatGPTConnection {
         id_token: tokens.id_token ?? previous.id_token, identity,
         scopes: tokens.scope === undefined ? previous.scopes : tokens.scope.split(/\s+/).filter(Boolean),
         expires_at: requestedAt + tokens.expires_in * 1000 };
-      await this.save('connection.json', profile);
+      this.checkGeneration(generation);
+      await this.save('connection.json', profile, generation);
+      this.checkGeneration(generation);
       this.profile = profile; this.refreshFailure = null; this.refreshCandidate = null; this.lastError = null;
     } catch (e) {
+      this.checkGeneration(generation);
       const invalid = e instanceof PublicError && e.code === 'invalid_grant';
       const error = new PublicError(invalid ? 'Phiên gia hạn không còn hợp lệ. Hãy kết nối lại ChatGPT.' :
         'Chưa gia hạn được phiên ChatGPT. Kiểm tra mạng rồi thử lại sau 30 giây.', invalid ? 401 : 503, invalid ? 'invalid_grant' : 'session_refresh_failed');
@@ -144,15 +194,16 @@ export class ChatGPTConnection {
         this.refreshCandidate = null;
         const profile = { ...previous, refresh_invalid: true };
         this.profile = profile;
-        try { await this.save('connection.json', profile); } catch {}
+        try { await this.save('connection.json', profile, generation); } catch {}
       }
+      this.checkGeneration(generation);
       this.lastError = error.message;
       this.refreshFailure = { retryAt: Date.now() + 30000, error };
       throw error;
     }
   }
   async json(url, options = {}) {
-    const response = await this.request(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(30000) });
+    const response = await this.request(url, { ...options, redirect: 'error', signal: AbortSignal.any([this.sessionAbort.signal, AbortSignal.timeout(30000)]) });
     let body; try { body = await response.json(); } catch { throw new PublicError(`OpenAI trả phản hồi không đọc được (HTTP ${response.status}).`, 502); }
     if (!response.ok) throw providerError(response.status, body);
     return body;
@@ -160,7 +211,7 @@ export class ChatGPTConnection {
   begin() {
     if (this.busy) throw new PublicError('Đang dịch; hãy chờ xong trước khi kết nối lại.', 409);
     if (this.connecting || this.refreshing) throw new PublicError('Đang hoàn tất đăng nhập hoặc gia hạn. Hãy chờ kết quả.', 409);
-    const p = { state: random(), nonce: random(), verifier: random(), created: Date.now(), clientId: this.profile?.client_id ?? this.registration?.client_id, subject: this.profile?.identity?.subject };
+    const p = { generation: this.generation, state: random(), nonce: random(), verifier: random(), created: Date.now(), clientId: this.profile?.client_id ?? this.registration?.client_id, subject: this.profile?.identity?.subject };
     this.pending = p; this.lastError = null;
     const url = new URL(`${ISSUER}/api/accounts/authorize`);
     const values = { client_id: p.clientId ?? 'dynamic_agent_client', response_type: 'code',
@@ -175,6 +226,7 @@ export class ChatGPTConnection {
     const p = this.pending;
     if (!p || Date.now() - p.created > 10 * 60 * 1000 || !equalSecret(params.get('state'), p.state))
       throw new PublicError('Liên kết đăng nhập đã hết hạn hoặc state không khớp. Hãy kết nối lại.');
+    const generation = p.generation;
     this.pending = null; this.connecting = true;
     try {
       if (this.refreshing) await this.refreshing.catch(() => {});
@@ -186,12 +238,15 @@ export class ChatGPTConnection {
         throw new PublicError('Đăng ký chưa hoàn tất: thiếu mã đăng nhập hoặc client ID được cấp.');
       // Giữ ID được cấp ngay cả khi code exchange thất bại; không tạo client mới khi thử lại.
       this.registration = { client_id: clientId };
-      await this.save('registration.json', this.registration);
+      await this.save('registration.json', this.registration, generation);
+      this.checkGeneration(generation);
       const tokens = await this.json(`${ISSUER}/api/accounts/oauth/token`, { method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ grant_type: 'authorization_code', client_id: clientId,
           code: params.get('code'), code_verifier: p.verifier, redirect_uri: this.redirectUri, resource: RESOURCE }) });
+      this.checkGeneration(generation);
       const jwks = await this.json(`${ISSUER}/.well-known/jwks.json`);
+      this.checkGeneration(generation);
       const identity = await verifyIdentity(tokens.id_token, { clientId, nonce: p.nonce, jwks, subject: p.subject });
       if (typeof tokens.access_token !== 'string' || !tokens.access_token ||
           String(tokens.token_type).toLowerCase() !== 'bearer' || !Number.isFinite(tokens.expires_in) || tokens.expires_in <= 0)
@@ -199,9 +254,10 @@ export class ChatGPTConnection {
       const profile = { client_id: clientId, identity, access_token: tokens.access_token, id_token: tokens.id_token,
         refresh_token: tokens.refresh_token, scopes: typeof tokens.scope === 'string' ? tokens.scope.split(/\s+/) : [],
         expires_at: Date.now() + tokens.expires_in * 1000 };
-      await this.save('connection.json', profile); this.profile = profile; this.refreshFailure = null; this.refreshCandidate = null; this.lastError = null;
+      this.checkGeneration(generation);
+      await this.save('connection.json', profile, generation); this.checkGeneration(generation); this.profile = profile; this.refreshFailure = null; this.refreshCandidate = null; this.lastError = null;
       return this.status();
-    } catch (e) { this.lastError = e instanceof PublicError ? e.message : 'Kết nối OpenAI thất bại. Hãy thử lại.'; throw e; }
+    } catch (e) { this.checkGeneration(generation); this.lastError = e instanceof PublicError ? e.message : 'Kết nối OpenAI thất bại. Hãy thử lại.'; throw e; }
     finally { this.connecting = false; }
   }
   authorize() {
@@ -210,16 +266,22 @@ export class ChatGPTConnection {
     return { Authorization: `Bearer ${this.profile.access_token}` };
   }
   async models() {
+    const generation = this.generation;
     const headers = await this.ensureSession();
+    this.checkGeneration(generation);
     const data = await this.json(`${RESOURCE}/models`, { headers });
+    this.checkGeneration(generation);
     const list = Array.isArray(data.models) ? data.models : [];
     return list.filter(m => m.visibility === 'list' && typeof m.slug === 'string').map(m => ({ slug: m.slug, name: m.display_name ?? m.slug }));
   }
   async translate({ text, instructions, model }, onEvent, signal) {
     if (this.busy) throw new PublicError('Một yêu cầu dịch đang chạy.', 409);
     this.busy = true;
+    const generation = this.generation, sessionSignal = this.sessionAbort.signal;
+    signal = signal ? AbortSignal.any([signal, sessionSignal]) : sessionSignal;
     try {
       const headers = await this.ensureSession();
+      this.checkGeneration(generation);
       signal?.throwIfAborted();
       const response = await this.request(`${RESOURCE}/responses`, { method: 'POST', redirect: 'error',
         signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(180000)]) : AbortSignal.timeout(180000), headers: { ...headers, 'Content-Type': 'application/json' },
@@ -227,6 +289,7 @@ export class ChatGPTConnection {
       if (!response.ok) { let body; try { body = await response.json(); } catch {} throw providerError(response.status, body); }
       let completed = false, translatedText = '', refusal = '';
       await readSSE(response.body, event => {
+        this.checkGeneration(generation); signal.throwIfAborted();
         if (event.type === 'response.output_text.delta' && typeof event.delta === 'string') { translatedText += event.delta; onEvent({ type: 'delta', text: event.delta }); }
         if (event.type === 'response.refusal.delta' && typeof event.delta === 'string') refusal += event.delta;
         if (event.type === 'response.completed') {

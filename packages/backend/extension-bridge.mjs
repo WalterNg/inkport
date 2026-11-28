@@ -11,19 +11,20 @@ export function validateTranslation(input) {
   }
 }
 
-export async function serveTranslation(res, connection, input) {
+export async function serveTranslation(res, connection, input, bridgeSignal) {
   validateTranslation(input);
   const controller = new AbortController();
   const abort = () => controller.abort();
+  const signal = AbortSignal.any([controller.signal, connection.sessionAbort.signal, ...(bridgeSignal ? [bridgeSignal] : [])]);
   res.once('close', abort);
   const emit = event => { if (!res.destroyed) res.write(JSON.stringify(event) + '\n'); };
   try {
     await connection.ensureSession();
-    controller.signal.throwIfAborted();
+    signal.throwIfAborted();
     if (connection.busy) throw new PublicError('Một yêu cầu dịch đang chạy.', 409);
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8' });
     res.flushHeaders();
-    await connection.translate(input, emit, controller.signal);
+    await connection.translate(input, emit, signal);
   } catch (e) {
     if (!res.headersSent) throw e;
     emit({ type: 'error', message: e instanceof PublicError ? e.message : 'Kết nối bị gián đoạn. Bản dịch có thể chưa đầy đủ.', code: e instanceof PublicError ? e.code : '' });
@@ -32,8 +33,26 @@ export async function serveTranslation(res, connection, input) {
 
 // Khóa cầu nối khác OAuth token; chỉ extension đã ghép được dùng.
 export class ExtensionBridge {
-  constructor(connection) { this.connection = connection; this.pendingCode = null; this.paired = null; }
+  constructor(connection) { this.connection = connection; this.pendingCode = null; this.paired = null; this.generation = 0; this.controller = new AbortController(); this.persistence = Promise.resolve(); this.pairingWrites = 0; }
   async init() { this.paired = await this.connection.read('extension-pair.json'); }
+  enqueue(job) { const result = this.persistence.catch(() => {}).then(job); this.persistence = result; return result; }
+  assertCurrent(generation) {
+    if (generation !== this.generation) throw new PublicError('Khóa ghép đã bị hủy. Hãy ghép lại.', 401);
+  }
+  cancelActive({ forget = false } = {}) {
+    const paired = this.paired, restore = this.pairingWrites > 0;
+    this.generation++; this.pendingCode = null;
+    this.controller.abort(); this.controller = new AbortController();
+    // Chỉ khôi phục file nếu một lần ghép khác đang ghi dở lúc thoát.
+    return this.enqueue(async () => {
+      if (forget || (restore && !paired)) await this.connection.remove('extension-pair.json');
+      else if (restore) await this.connection.save('extension-pair.json', paired);
+    });
+  }
+  unpair() {
+    this.paired = null;
+    return this.cancelActive({ forget: true });
+  }
   createCode() {
     this.pendingCode = { value: randomBytes(24).toString('base64url'), expiresAt: Date.now() + 10 * 60000, attempts: 0 };
     return { code: this.pendingCode.value, expiresAt: this.pendingCode.expiresAt };
@@ -61,6 +80,8 @@ export class ExtensionBridge {
     return id;
   }
   async handle(req, res, url, { body, send }) {
+    const generation = this.generation, sessionGeneration = this.connection.generation;
+    const signal = AbortSignal.any([this.controller.signal, this.connection.sessionAbort.signal]);
     const paths = ['/extension/pair', '/extension/status', '/extension/models', '/extension/translate'];
     if (!paths.includes(url.pathname)) throw new PublicError('Không tìm thấy chức năng extension.', 404);
     if (req.method === 'OPTIONS') {
@@ -84,7 +105,18 @@ export class ExtensionBridge {
       this.pendingCode = null;
       const key = randomBytes(32).toString('base64url');
       const paired = { extensionId: id, keyHash: hash(key) };
-      await this.connection.save('extension-pair.json', paired); this.paired = paired;
+      this.pairingWrites++;
+      let committedGeneration;
+      try {
+        await this.enqueue(async () => {
+          this.assertCurrent(generation);
+          await this.connection.save('extension-pair.json', paired);
+          this.assertCurrent(generation);
+          this.generation++; this.controller.abort(); this.controller = new AbortController();
+          this.paired = paired; committedGeneration = this.generation;
+        });
+      } finally { this.pairingWrites--; }
+      this.assertCurrent(committedGeneration);
       this.cors(req, res, id); send(res, 200, { key }); return;
     }
     const id = this.authorize(req);
@@ -92,14 +124,17 @@ export class ExtensionBridge {
     if (req.method === 'GET' && url.pathname === '/extension/status') {
       const status = await this.connection.sessionStatus();
       if (status.retryable) throw new PublicError(status.error, 503, 'session_refresh_failed');
+      this.assertCurrent(generation);
       const { connected, enabled, expired, pending, busy, error } = status;
       send(res, 200, { connected, enabled, expired, pending, busy, error }); return;
     }
     if (req.method === 'GET' && url.pathname === '/extension/models') {
-      send(res, 200, { models: await this.connection.models() }); return;
+      const models = await this.connection.models(); this.assertCurrent(generation);
+      send(res, 200, { models }); return;
     }
     if (req.method === 'POST' && url.pathname === '/extension/translate') {
-      await serveTranslation(res, this.connection, await body(req)); return;
+      const input = await body(req); this.assertCurrent(generation); this.connection.checkGeneration(sessionGeneration);
+      await serveTranslation(res, this.connection, input, signal); return;
     }
     throw new PublicError('Phương thức không được hỗ trợ.', 405);
   }

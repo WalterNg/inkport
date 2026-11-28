@@ -4,21 +4,25 @@ const optionsURL = chrome.runtime.getURL('options.html');
 const panelURL = chrome.runtime.getURL('panel.html');
 const pages = new Map();
 let saveQueue = Promise.resolve();
+let pairingGeneration = 0, pairingQueue = Promise.resolve(), pairingAbort = new AbortController();
+function persistPairing(job) { const result = pairingQueue.catch(() => {}).then(job); pairingQueue = result; return result; }
 const safePage = sender => sender?.id === chrome.runtime.id && sender.frameId === 0 && Number.isInteger(sender.tab?.id) && /^https?:\/\//.test(sender.url || '');
 const safeFrame = sender => sender?.id === chrome.runtime.id && sender.url === panelURL && (sender.origin === undefined || sender.origin === `chrome-extension://${chrome.runtime.id}`) && Number.isInteger(sender.tab?.id) && sender.frameId > 0;
 const failure = (e, operation, requestId) => ({ type: 'error', operation, requestId,
   message: e.name === 'AbortError' ? 'Đã hủy. Bản dịch chưa hoàn tất.' : e.message || 'Không thể kết nối Inkport. Hãy chạy chương trình nền và ghép lại.', code: e.code || '' });
 function post(port, event) { try { port?.postMessage(event); return true; } catch { return false; } }
 async function call(path, body, signal) {
+  const generation = pairingGeneration, keySignal = pairingAbort.signal;
   await storageReady;
   const { pairingKey } = await chrome.storage.local.get('pairingKey');
+  if (generation !== pairingGeneration) throw Error('Khóa ghép đã bị quên.');
   if (!pairingKey) throw Error('Chưa ghép nối. Mở Tùy chọn Inkport để nhập mã từ chương trình nền.');
   let response;
   try { response = await fetch(BACKEND + path, { method: body === undefined ? 'GET' : 'POST',
-    signal: signal || AbortSignal.timeout(30000), redirect: 'error',
+    signal: AbortSignal.any([keySignal, signal || AbortSignal.timeout(30000)]), redirect: 'error',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${pairingKey}`, 'X-Inkport-Extension-Id': chrome.runtime.id },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }) }); }
-  catch (e) { if (e.name === 'AbortError') throw e; throw Error('Chương trình nền không chạy hoặc mất kết nối. Mở http://127.0.0.1:1455 rồi thử lại.'); }
+  catch (e) { if (e.name === 'AbortError') throw e; throw Error('Chương trình nền không chạy hoặc mất kết nối. Mở ứng dụng Inkport rồi thử lại.'); }
   if (!response.ok) {
     let result = {}; try { result = await response.json(); } catch {}
     const error = Error(result.error || `Kết nối trả HTTP ${response.status}. Hãy kiểm tra ghép nối và đăng nhập.`); error.code = result.code; throw error;
@@ -37,14 +41,31 @@ function savePrompt(name, prompt) {
   saveQueue = job; return job;
 }
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  if (sender?.id !== chrome.runtime.id || sender.url !== optionsURL || message?.type !== 'pair') return;
+  if (sender?.id !== chrome.runtime.id || sender.url !== optionsURL || !['pair', 'pairingStatus', 'forgetPairing'].includes(message?.type)) return;
   (async () => {
     await storageReady;
+    if (message.type === 'forgetPairing') {
+      pairingGeneration++; pairingAbort.abort(); pairingAbort = new AbortController();
+      for (const record of pages.values()) record.controller?.abort();
+      await persistPairing(() => chrome.storage.local.remove('pairingKey'));
+      return { ok: true };
+    }
+    if (message.type === 'pairingStatus') {
+      const { pairingKey } = await chrome.storage.local.get('pairingKey');
+      if (!pairingKey) return { paired: false };
+      return { paired: true, status: await (await call('/extension/status')).json() };
+    }
+    const generation = pairingGeneration, keySignal = pairingAbort.signal;
     if (typeof message.code !== 'string' || !message.code.trim() || message.code.length > 200) throw Error('Mã ghép không hợp lệ.');
-    const response = await fetch(BACKEND + '/extension/pair', { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30000), headers: { 'Content-Type': 'application/json' },
+    const response = await fetch(BACKEND + '/extension/pair', { method: 'POST', redirect: 'error', signal: AbortSignal.any([keySignal, AbortSignal.timeout(30000)]), headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ code: message.code.trim(), extensionId: chrome.runtime.id }) });
     const result = await response.json(); if (!response.ok || typeof result.key !== 'string' || !result.key) throw Error(result.error || 'Không ghép được.');
-    await chrome.storage.local.set({ pairingKey: result.key }); return { ok: true };
+    await persistPairing(async () => {
+      if (generation !== pairingGeneration) throw Error('Đã quên khóa ghép.');
+      await chrome.storage.local.set({ pairingKey: result.key });
+    });
+    if (generation !== pairingGeneration) throw Error('Đã quên khóa ghép.');
+    return { ok: true };
   })().then(reply, e => reply({ error: e.message || 'Không kết nối được chương trình nền.' }));
   return true;
 });

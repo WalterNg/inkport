@@ -1,0 +1,25 @@
+{
+  "name": "inkport",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/backend",
+    "apps/desktop",
+    "apps/extension"
+  ],
+  "scripts": {
+    "test": "npm test --workspaces --if-present",
+    "start": "npm start --workspace @inkport/desktop",
+    "package:mac": "node scripts/package-release.mjs mac",
+    "package:win": "node scripts/package-release.mjs win",
+    "package:extension": "node scripts/package-release.mjs extension",
+    "test:desktop-smoke": "npm run test:smoke --workspace @inkport/desktop"
+  },
+  "devDependencies": {
+    "@electron/asar": "4.0.1",
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0",
+    "yazl": "3.3.1"
+  }
+}

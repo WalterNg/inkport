@@ -4,10 +4,10 @@ Bảng nổi tiếng Việt nhận diện nội dung chương, tô vùng và m�
 
 ## Cài và ghép
 
-1. Dùng Node.js 22 trở lên; từ thư mục dự án chạy `node prototypes/chatgpt-plus/server.mjs`. Extension cố định tại `http://127.0.0.1:1455`; giữ cổng mặc định.
-2. Mở trang backend, kết nối ChatGPT theo hướng dẫn hiện có. Trong Chrome, mở `chrome://extensions`, bật **Developer mode**, chọn **Load unpacked** và thư mục `prototypes/chrome-extension`.
-3. Trong trang backend đã đăng nhập, tạo mã ghép extension. Mở **Extension options** của Inkport, dán mã tạm rồi bấm **Ghép nối**. Mã dùng một lần; khóa ngẫu nhiên được giữ ở trusted storage của extension, không gửi cho content script.
-4. Mở một trang chương HTTP(S), bấm biểu tượng Inkport. Không hỗ trợ trang hệ thống Chrome, PDF/canvas/OCR, khóa truy cập hoặc iframe khác nguồn.
+1. Cài và mở [ứng dụng Inkport](../desktop/README.md) trên Windows/macOS, bấm Đăng nhập ChatGPT. Chỉ trang đăng nhập mở trong trình duyệt. Không cần Node/Terminal để dùng.
+2. Trong Chrome mở `chrome://extensions`, bật **Developer mode**, chọn **Load unpacked** và thư mục giải nén ZIP extension có manifest tại gốc. Nếu đang dùng `dist/inkport-extension`, giữ đường dẫn đó và Reload để giữ prompt/ID.
+3. Trong cửa sổ Inkport bấm **Tạo mã ghép**. Mở **Extension options**, dán mã tạm và bấm **Ghép nối**. Mã dùng một lần; khóa ngẫu nhiên chỉ giữ ở trusted storage.
+4. Mở trang chương HTTP(S), bấm biểu tượng Inkport. Không hỗ trợ trang hệ thống Chrome, PDF/canvas/OCR, khóa truy cập hoặc iframe khác nguồn. Khi gặp lỗi nền, mở ứng dụng Inkport để kiểm trạng thái.
 
 ## Dùng
 
@@ -20,12 +20,12 @@ Bảng nổi tiếng Việt nhận diện nội dung chương, tô vùng và m�
 
 ## Fixture và kiểm thử
 
-Mở `http://127.0.0.1:1455/demo/chapter` khi backend chạy. Đây là **trang kiểm thử**, không phải extension đã cài. Fixture dùng cùng detector/panel; adapter mặc định mô phỏng streaming không gửi mạng. Có chế độ lỗi hạn mức, chậm để thử Hủy, đổi DOM để thử chặn vùng cũ. Chế độ ChatGPT thật chỉ gửi văn bản tự viết sau khi bấm Dịch; hãy mở trang chủ backend trước để có phiên cookie.
+Dành cho phát triển: chạy `node packages/backend/server.mjs` rồi mở `http://127.0.0.1:1455/demo/chapter`. Companion không phục vụ fixture hoặc web admin; dừng companion trước khi dùng backend phát triển trên cùng cổng. Đây là **trang kiểm thử**, không phải extension đã cài. Fixture dùng cùng detector/panel; adapter mặc định mô phỏng streaming không gửi mạng. Có chế độ lỗi hạn mức, chậm để thử Hủy, đổi DOM để thử chặn vùng cũ. Chế độ ChatGPT thật chỉ gửi văn bản tự viết sau khi bấm Dịch; hãy mở trang chủ backend trước để có phiên cookie.
 
 ```sh
-npm ci --prefix prototypes/chrome-extension
-npm test --prefix prototypes/chrome-extension
-node --test prototypes/chatgpt-plus/*.test.mjs
+npm ci
+npm test --workspace @inkport/extension
+npm test --workspace @inkport/backend
 ```
 
 Sau khi cập nhật mã hoặc thư mục dist: vào `chrome://extensions` → bấm nút **Tải lại / Reload** của Inkport, sau đó tải lại trang truyện và mở Inkport. Sao chép bản dịch chưa lưu trước khi tải lại trang. Giữ nguyên thư mục extension đã nạp để giữ khóa ghép và prompt.

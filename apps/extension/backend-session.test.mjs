@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { Window } from 'happy-dom';
-const app = await readFile(new URL('../chatgpt-plus/public/app.js', import.meta.url), 'utf8');
-const html = await readFile(new URL('../chatgpt-plus/public/index.html', import.meta.url), 'utf8');
+const app = await readFile(new URL('../../packages/backend/public/app.js', import.meta.url), 'utf8');
+const html = await readFile(new URL('../../packages/backend/public/index.html', import.meta.url), 'utf8');
 const tick = () => new Promise(r => setImmediate(r));
 test('Trang backend cho thử lại lỗi gia hạn và khôi phục model/Dịch mà không đăng nhập', async t => {
   const window = new Window({ url: 'http://127.0.0.1:1455/' }); t.after(() => window.happyDOM.abort());

@@ -32,7 +32,8 @@ test('Gia hạn đúng OAuth, xoay token nguyên tử 0600, khởi động lại
   assert.equal(state.expired, false); assert.equal(state.enabled, true);
   assert.equal((await connection.ensureSession()).Authorization, 'Bearer new-access');
   assert.equal(calls, 1); assert.equal(JSON.stringify(state).includes('access'), false);
-  assert.equal((await stat(join(dir, 'connection.json'))).mode & 0o777, 0o600);
+  // Mode POSIX không biểu diễn ACL Windows; companion kiểm kho mã hóa riêng.
+  if (process.platform !== 'win32') assert.equal((await stat(join(dir, 'connection.json'))).mode & 0o777, 0o600);
   const saved = JSON.parse(await readFile(join(dir, 'connection.json'), 'utf8'));
   assert.equal(saved.refresh_token, 'new-refresh'); assert.deepEqual(saved.scopes, [direct]);
   const restored = new ChatGPTConnection({ dataDir: dir, redirectUri: connection.redirectUri, request: async () => { throw Error('Không gọi'); } });

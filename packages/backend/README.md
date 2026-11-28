@@ -1,6 +1,6 @@
-# Inkport — thử kết nối ChatGPT Plus
+# Backend Inkport — OAuth và dịch cục bộ
 
-Bản thử nghiệm cục bộ để xác minh quyền dùng hạn mức ChatGPT và dịch một đoạn Trung–Việt. Chưa phải extension hoàn chỉnh.
+Backend độc lập Electron. Người dùng thông thường cài [ứng dụng Inkport](../../apps/desktop/README.md); UI web bên dưới chỉ dành cho kiểm thử phát triển, không được mở trong companion.
 
 ## Chạy
 
@@ -48,4 +48,4 @@ Người dùng đăng nhập thành công bằng tài khoản Plus và cấp quy
 
 ## Bản thử extension
 
-Extension tại `../chrome-extension` nối với chương trình này qua khóa ghép riêng. Tạo mã bằng nút **Tạo mã ghép extension** trên trang chính, rồi nhập mã trong options của extension. [Hướng dẫn cài và dùng](../chrome-extension/README.md). [Trang chương kiểm thử](http://127.0.0.1:1455/demo/chapter) dùng cùng bộ nhận diện/bảng dịch; chưa đồng nghĩa extension được cài trong Chrome. Token OpenAI không chuyển sang extension.
+Extension tại `../../apps/extension` nối với chương trình này qua khóa ghép riêng. Tạo mã bằng nút **Tạo mã ghép extension** trên trang chính, rồi nhập mã trong options của extension. [Hướng dẫn cài và dùng](../../apps/extension/README.md). [Trang chương kiểm thử](http://127.0.0.1:1455/demo/chapter) dùng cùng bộ nhận diện/bảng dịch; chưa đồng nghĩa extension được cài trong Chrome. Token OpenAI không chuyển sang extension.

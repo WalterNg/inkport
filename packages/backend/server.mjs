@@ -7,9 +7,9 @@ import { ChatGPTConnection, PublicError, equalSecret } from './auth.mjs';
 import { ExtensionBridge, serveTranslation } from './extension-bridge.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
-export async function createPrototype({ port = 1455, dataDir = join(root, '.local'), request = fetch } = {}) {
+export async function createPrototype({ port = 1455, dataDir = join(root, '.local'), request = fetch, profileStore, companion = false } = {}) {
   const session = randomBytes(32).toString('base64url');
-  const connection = new ChatGPTConnection({ dataDir, redirectUri: `http://127.0.0.1:${port}/auth/callback`, request });
+  const connection = new ChatGPTConnection({ dataDir, redirectUri: `http://127.0.0.1:${port}/auth/callback`, request, profileStore });
   await connection.init();
   const extension = new ExtensionBridge(connection);
   await extension.init();
@@ -39,11 +39,13 @@ export async function createPrototype({ port = 1455, dataDir = join(root, '.loca
       if (req.method === 'GET' && url.pathname === '/auth/callback') {
         try { await connection.callback(url.searchParams); }
         catch (e) { connection.lastError = e instanceof PublicError ? e.message : 'Kết nối OpenAI thất bại. Hãy kết nối lại.'; }
+        if (companion) { send(res, 200, '<!doctype html><html lang="vi"><meta charset="utf-8"><title>Inkport</title><p>Đã xử lý đăng nhập. Bạn có thể đóng trang này và quay lại ứng dụng Inkport.</p></html>', 'text/html; charset=utf-8'); return; }
         res.writeHead(303, { Location: '/' }); res.end(); return;
       }
       if (url.pathname.startsWith('/extension/')) {
         await extension.handle(req, res, url, { body, send }); return;
       }
+      if (companion) throw new PublicError('Không tìm thấy.', 404);
       const demoFiles = {
         '/demo/chapter': ['fixtures/chapter.html', 'text/html'],
         '/demo/chapter.css': ['fixtures/chapter.css', 'text/css'],
@@ -59,7 +61,7 @@ export async function createPrototype({ port = 1455, dataDir = join(root, '.loca
           res.setHeader('Set-Cookie', `inkport_session=${session}; HttpOnly; SameSite=Strict; Path=/`);
           res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
         }
-        try { send(res, 200, await readFile(join(root, '../chrome-extension', name), 'utf8'), `${type}; charset=utf-8`); }
+        try { send(res, 200, await readFile(join(root, '../../apps/extension', name), 'utf8'), `${type}; charset=utf-8`); }
         catch (e) { if (e.code === 'ENOENT') throw new PublicError('Trang kiểm thử chưa sẵn sàng.', 404); throw e; }
         return;
       }
@@ -95,7 +97,13 @@ export async function createPrototype({ port = 1455, dataDir = join(root, '.loca
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
   origin = `http://127.0.0.1:${server.address().port}`;
   connection.redirectUri = `${origin}/auth/callback`;
-  return { server, connection, extension, origin };
+  const stop = async () => {
+    connection.cancel();
+    const closing = new Promise(resolve => server.close(resolve));
+    server.closeAllConnections();
+    await Promise.all([extension.cancelActive(), closing, connection.persistence.catch(() => {})]);
+  };
+  return { server, connection, extension, origin, stop };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

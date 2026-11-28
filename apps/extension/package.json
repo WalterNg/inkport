@@ -1,0 +1,12 @@
+{
+  "name": "@inkport/extension",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test *.test.mjs"
+  },
+  "devDependencies": {
+    "happy-dom": "21.0.4"
+  },
+  "version": "0.1.3"
+}
