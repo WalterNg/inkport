@@ -19,19 +19,25 @@
       .intro{display:flex;align-items:flex-start;gap:7px;margin:0 0 14px}.intro .icon{width:16px;height:16px;margin-top:2px}
       .card{padding:14px;border:1px solid #dce2dc;border-radius:12px;box-shadow:0 2px 5px #17212508;margin:0 0 12px;background:#fffdf8}
       .card-heading{display:flex;align-items:center;gap:8px;margin-bottom:12px}.card-heading>.icon{color:#20634c;width:21px;height:21px}.card-heading h2{font-size:16px;line-height:1.4;margin:0;flex:1;min-width:0;letter-spacing:-.2px}.card-heading .muted{font-size:13px;font-weight:400;color:#53615b}
-      label{display:block;font-size:12px;color:#53615b}.config-grid{display:grid;grid-template-columns:1fr 1fr 1.1fr;gap:10px;align-items:start;margin-bottom:12px}.config-grid label{min-width:0}
+      label{display:block;font-size:12px;color:#53615b}.config-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start;margin-bottom:12px}.config-grid label{min-width:0}
       input,select{display:block;width:100%;min-width:0;padding:8px;border:1px solid #aeb8b3;border-radius:7px;background:white;color:#172125;margin-top:4px;font-size:12px;height:35px}
-      .save-row{display:flex;justify-content:flex-end;margin:-3px 0 12px}.save-row button{font-size:11px;padding:5px 8px}
-      .prompt-label{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:14px;font-weight:650;color:#172125}.prompt-label .icon{color:#20634c}
+      .config-grid{margin-bottom:8px}.config-grid .model-field{grid-column:auto}
+      .more-prompts{display:block;text-align:right;color:#20634c;font-size:12px;text-underline-offset:3px;margin-top:8px}.more-prompts:focus-visible{outline:2px solid #20634c;outline-offset:3px}
+      #prompt-picker{position:relative;min-width:0}#prompt-tooltip{position:absolute;left:0;top:100%;margin-top:0;z-index:4;width:350px;max-width:calc(100vw - 90px);padding:12px;border:1px solid #b1bdb2;border-radius:8px;background:#fffdf8;box-shadow:0 4px 18px #17212522;color:#172125;font-size:12px;overflow-wrap:anywhere}
+      #prompt-tooltip strong{display:block}#prompt-tooltip-body{white-space:pre-wrap;margin:6px 0 0;max-height:220px;overflow:auto}
+      .text-section{margin:18px 0 0}.text-section .card-heading{margin-bottom:8px}.text-editor{position:relative}.text-editor textarea{padding-right:46px}.text-editor .copy-button{position:absolute;right:18px;top:8px;width:29px;height:29px;padding:6px;background:#eaf0e8;opacity:0;pointer-events:none;transition:opacity .12s}
+      .text-editor:hover .copy-button,.text-editor:focus-within .copy-button{opacity:1;pointer-events:auto}.copy-button:focus-visible{opacity:1;pointer-events:auto}
+      @media(hover:none){.text-editor .copy-button{opacity:1;pointer-events:auto}}
+      .template-field{margin:12px 0 6px}.template-actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}#template-body{font-size:13px;min-height:155px}
       textarea{display:block;width:100%;resize:vertical;min-height:94px;padding:10px;border:1px solid #aeb8b3;border-radius:8px;background:white;color:#172125;line-height:1.6}
-      #prompt{font-size:13px}#source{min-height:130px}#output{min-height:170px}.copy-button{font-size:11px;padding:5px 7px;flex:none}.copy-button .icon{width:14px;height:14px}
-      .source-footer{display:flex;align-items:center;gap:8px;margin-top:8px}.source-footer .note{flex:1;margin:0}.text-button{padding:3px 0;font-size:11px;border:0;background:transparent;flex:none}
+      #source{min-height:130px}#output{min-height:170px}.copy-button{font-size:11px;padding:5px 7px;flex:none}.copy-button .icon{width:14px;height:14px}
+      .source-footer{display:flex;align-items:center;gap:8px;margin-top:8px}.source-footer .note{flex:1;margin:0}
       .row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.note{font-size:11px;color:#53615b}.settings-help{margin:0 0 12px}.settings-tools{display:grid;grid-template-columns:1fr 1fr;gap:8px}
       #notice{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;margin:14px 0 10px;padding:9px 11px;border:1px solid #dce2dc;border-radius:8px;background:#eff3ed;color:#163e2e}#notice:empty{display:none}#notice.error{background:#ffebdf;color:#85301e;border-color:#e5c4b5}
       .actions{margin:0;gap:8px}.actions button{padding:9px 12px}.actions .primary{min-width:90px}
       .divider{display:flex;align-items:center;gap:10px;margin:16px 8px;color:#20634c}.divider:before,.divider:after{content:"";height:1px;background:#dce2dc;flex:1}.divider span{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#eff3ed}
-      #translation-result .card{margin-bottom:0}[hidden]{display:none!important}
-      @media(max-width:380px){.tabs button{font-size:12px;white-space:nowrap}main{padding:10px}.card{padding:11px}.brand strong{font-size:14px}.config-grid{grid-template-columns:1fr 1fr}.config-grid .model-field{grid-column:1/-1}.actions{gap:6px}.actions button{padding:8px}.copy-button span{display:none}.source-footer{align-items:flex-start}.settings-tools{grid-template-columns:1fr}}
+      [hidden]{display:none!important}
+      @media(max-width:380px){.tabs button{font-size:12px;white-space:nowrap}main{padding:10px}.card{padding:11px}.brand strong{font-size:14px}.config-grid{grid-template-columns:1fr 1fr}.config-grid .model-field{grid-column:auto}.actions{gap:6px}.actions button{padding:8px}.source-footer{align-items:flex-start}.settings-tools{grid-template-columns:1fr}}
     `; shadow.append(style);
     const panel = document.createElement('section'); panel.className = 'panel'; panel.setAttribute('aria-label', 'Inkport'); panel.setAttribute('role', 'dialog');
     const paths = {
@@ -66,21 +72,29 @@
           <section class="card" aria-labelledby="config-heading">
             <div class="card-heading">${icon('layers')}<h2 id="config-heading">Cấu hình dịch</h2></div>
             <div class="config-grid">
-              <label for="series">Tên bộ<input id="series" placeholder="Tên bộ" maxlength="120"></label>
-              <label for="saved">Chọn prompt<select id="saved"><option value="">Chọn prompt</option></select></label>
+              <div id="prompt-picker">
+                <label for="saved">Chọn prompt</label><select id="saved" aria-describedby="prompt-tooltip"><option value="">Dịch tiếng Việt</option></select>
+                <div id="prompt-tooltip" role="tooltip" hidden><strong id="prompt-tooltip-name"></strong><p id="prompt-tooltip-body" tabindex="0" aria-label="Nội dung prompt đang chọn"></p></div>
+              </div>
               <label for="model" class="model-field">Model<select id="model"><option value="">Đang tải…</option></select></label>
             </div>
-            <div class="save-row"><button id="save">${icon('edit')} Lưu prompt</button></div>
-            <label for="prompt" class="prompt-label">${icon('edit')} Hướng dẫn dịch</label>
-            <textarea id="prompt" maxlength="8000">Dịch sang tiếng Việt tự nhiên, giữ đầy đủ nội dung, tên riêng và cách xưng hô nhất quán. Chỉ trả về bản dịch.</textarea>
+            <a id="more-prompts" class="more-prompts" href="#settings-view">Xem thêm prompt -&gt;</a>
           </section>
-          <section class="card" aria-labelledby="source-heading">
-            <div class="card-heading">${icon('file')}<h2 id="source-heading"><label for="source" style="font:inherit;color:inherit">Bản gốc đã chọn</label></h2><button id="copy-source" class="copy-button" aria-label="Sao chép bản gốc" title="Sao chép bản gốc">${icon('copy')}<span>Copy</span></button></div>
-            <textarea id="source" readonly></textarea>
-            <div class="source-footer"><p id="region" class="note"></p><button id="edit-region" class="text-button">Chỉnh vùng chọn</button></div>
+          <section class="text-section" aria-labelledby="source-heading">
+            <div class="card-heading">${icon('file')}<h2 id="source-heading"><label for="source" style="font:inherit;color:inherit">Bản gốc đã chọn</label></h2></div>
+            <div class="text-editor"><textarea id="source" readonly></textarea><button id="copy-source" class="copy-button" aria-label="Sao chép bản gốc" title="Sao chép bản gốc">${icon('copy')}</button></div>
+            <div class="source-footer"><p id="region" class="note"></p></div>
           </section>
         </section>
         <section id="settings-view" role="tabpanel" aria-labelledby="settings-tab" hidden>
+          <section class="card" aria-labelledby="templates-heading">
+            <div class="card-heading">${icon('edit')}<h2 id="templates-heading">Prompt mẫu</h2></div>
+            <p class="note settings-help">Tạo prompt có tên để chọn trên trang Dịch. Chọn mẫu đã có để chỉnh sửa.</p>
+            <label for="template-list">Mẫu đã tạo<select id="template-list"><option value="">Tạo mẫu mới</option></select></label>
+            <label for="template-name" class="template-field">Tên prompt</label><input id="template-name" placeholder="Ví dụ: Dịch truyện cổ trang" maxlength="120">
+            <label for="template-body" class="template-field">Nội dung prompt</label><textarea id="template-body" maxlength="8000" placeholder="Nhập hướng dẫn dịch cho mẫu này…"></textarea>
+            <div class="template-actions"><button id="template-create" class="primary">Tạo prompt mẫu</button><button id="template-new">Mẫu mới</button></div>
+          </section>
           <section class="card" aria-labelledby="settings-heading">
             <div class="card-heading">${icon('settings')}<h2 id="settings-heading">Vùng chọn</h2></div>
             <p class="note settings-help">Nhận diện lại hoặc bôi đen nội dung trên trang để chọn chính xác phần cần dịch. Bạn cũng có thể kéo mốc Đầu / Cuối theo từng từ.</p>
@@ -91,21 +105,23 @@
         <div id="actions" class="row actions"><button id="translate" class="primary" disabled>${icon('play')} Dịch</button><button id="cancel" disabled>${icon('cancel')} Hủy</button><button id="reload">${icon('link')} Kết nối lại</button></div>
         <div id="translation-result">
           <div class="divider" aria-hidden="true"><span>${icon('down')}</span></div>
-          <section class="card" aria-labelledby="output-heading">
-            <div class="card-heading">${icon('file')}<h2 id="output-heading"><label for="output" style="font:inherit;color:inherit">Bản dịch <span class="muted">(có thể sửa)</span></label></h2><button id="copy" class="copy-button" aria-label="Sao chép bản dịch" title="Sao chép bản dịch">${icon('copy')}<span>Copy</span></button></div>
-            <textarea id="output"></textarea>
+          <section class="text-section" aria-labelledby="output-heading">
+            <div class="card-heading">${icon('file')}<h2 id="output-heading"><label for="output" style="font:inherit;color:inherit">Bản dịch <span class="muted">(có thể sửa)</span></label></h2></div>
+            <div class="text-editor"><textarea id="output"></textarea><button id="copy" class="copy-button" aria-label="Sao chép bản dịch" title="Sao chép bản dịch">${icon('copy')}</button></div>
           </section>
         </div>
       </main>`;
     shadow.append(panel); const $ = id => shadow.getElementById(id);
     let regionState = { text: '', count: 0, valid: false }, busy = false, connected = false, modelsReady = false, closed = false, canceled = false, firstDelta = false, prompts = {}, request = 0, translationId = null, checking = false, connectionError = false;
+    const defaultPrompt = { name: 'Dịch tiếng Việt', text: 'Dịch sang tiếng Việt tự nhiên, giữ đầy đủ nội dung, tên riêng và cách xưng hô nhất quán. Chỉ trả về bản dịch.' };
     const pendingSaves = new Map();
+    const selectedPrompt = () => Object.hasOwn(prompts, $('saved').value) ? { name: $('saved').value, text: prompts[$('saved').value] } : defaultPrompt;
     const send = (type, data = {}) => { const requestId = String(++request); transport.send({ type, requestId, ...data }); return requestId; };
     function notice(text, error = false) { $('notice').textContent = text; $('notice').className = error ? 'error' : ''; }
     function controls() { $('translate').disabled = busy || !connected || !regionState.valid || !$('model').value; $('cancel').disabled = !busy; for (const id of ['detect','selection','start','end','model','reload']) $(id).disabled = busy; }
     function readyNotice() { if (checking && connected && modelsReady && !connectionError && !busy) { checking = false; notice('Sẵn sàng. Kiểm tra vùng gốc rồi bấm Dịch.'); } }
     function regionEvent(event) {
-      regionState = event; $('source').value = event.text || ''; $('region').textContent = event.valid ? `${event.text.length} ký tự · ${event.count} đoạn. Mốc xanh: đầu / cuối.` : 'Chưa có vùng hợp lệ.';
+      regionState = event; $('source').value = event.text || ''; $('region').textContent = `${(event.text || '').length} ký tự`;
       if (event.message) notice(event.message, event.error);
       if (busy && !event.valid) { canceled = true; send('cancel'); }
       controls();
@@ -115,23 +131,47 @@
     for (const kind of ['start','end']) $(kind).onclick = () => { region.command(kind); showTab(false, true); };
     $('selection').onpointerdown = event => event.preventDefault();
     $('selection').onclick = () => { region.command('selection'); showTab(false, true); };
-    $('save').onclick = () => {
-      const name = $('series').value.trim(), prompt = $('prompt').value;
-      if (!name) { notice('Nhập tên bộ để lưu prompt.', true); return; }
-      const requestId = String(++request); pendingSaves.set(requestId, { name, prompt }); transport.send({ type: 'promptSave', requestId, name, prompt });
+    function templateButton() { $('template-create').textContent = Object.hasOwn(prompts, $('template-name').value.trim()) ? 'Cập nhật prompt mẫu' : 'Tạo prompt mẫu'; }
+    $('template-name').oninput = templateButton;
+    $('template-create').onclick = () => {
+      if (pendingSaves.size) return;
+      const name = $('template-name').value.trim(), prompt = $('template-body').value;
+      if (!name || name.length > 120 || !prompt.trim() || prompt.length > 8000) { notice('Nhập tên prompt (tối đa 120 ký tự) và nội dung (tối đa 8.000 ký tự).', true); return; }
+      const requestId = String(++request); pendingSaves.set(requestId, { name, prompt }); $('template-create').disabled = true;
+      transport.send({ type: 'promptSave', requestId, name, prompt });
     };
-    function renderPrompts() { $('saved').replaceChildren(new Option('Chọn prompt', '')); for (const name of Object.keys(prompts)) $('saved').add(new Option(name, name)); }
-    $('saved').onchange = () => { const name = $('saved').value; if (Object.hasOwn(prompts, name)) { $('series').value = name; $('prompt').value = prompts[name]; } };
+    function updateTooltip() { const prompt = selectedPrompt(); $('prompt-tooltip-name').textContent = prompt.name; $('prompt-tooltip-body').textContent = prompt.text; }
+    function renderPrompts() {
+      const selected = $('saved').value, editing = $('template-list').value;
+      $('saved').replaceChildren(new Option(defaultPrompt.name, '')); $('template-list').replaceChildren(new Option('Tạo mẫu mới', ''));
+      for (const name of Object.keys(prompts)) { $('saved').add(new Option(name, name)); $('template-list').add(new Option(name, name)); }
+      $('saved').value = Object.hasOwn(prompts, selected) ? selected : '';
+      $('template-list').value = Object.hasOwn(prompts, editing) ? editing : '';
+      updateTooltip(); templateButton();
+    }
+    $('saved').onchange = updateTooltip;
+    $('template-list').onchange = () => {
+      const name = $('template-list').value;
+      $('template-name').value = name; $('template-body').value = Object.hasOwn(prompts, name) ? prompts[name] : ''; templateButton();
+    };
+    $('template-new').onclick = () => { $('template-list').value = ''; $('template-name').value = ''; $('template-body').value = ''; templateButton(); $('template-name').focus(); };
+    const showTooltip = () => { updateTooltip(); $('prompt-tooltip').hidden = false; };
+    $('prompt-picker').onmouseenter = showTooltip;
+    $('prompt-picker').onmouseleave = () => { if (!$('prompt-picker').contains(shadow.activeElement)) $('prompt-tooltip').hidden = true; };
+    $('saved').onfocus = showTooltip;
+    $('prompt-picker').onfocusout = event => { if (!$('prompt-picker').contains(event.relatedTarget)) $('prompt-tooltip').hidden = true; };
+    $('prompt-picker').onkeydown = event => { if (event.key === 'Escape') { $('prompt-tooltip').hidden = true; if (shadow.activeElement === $('prompt-tooltip-body')) $('saved').focus(); $('prompt-tooltip').hidden = true; } };
+    updateTooltip();
     $('model').onchange = controls;
     function reload() { connected = false; modelsReady = false; checking = true; connectionError = false; controls(); notice('Đang kiểm tra kết nối…'); send('status'); send('models'); }
     $('reload').onclick = reload;
     $('translate').onclick = event => {
       if ((production && !event.isTrusted) || busy) return;
       if (!region.state().valid) { regionState.valid = false; controls(); notice('Vùng cũ không hợp lệ. Hãy nhận diện lại.', true); return; }
-      if (!regionState.text.trim() || regionState.text.length > 30000 || !$('prompt').value.trim()) { notice('Cần nội dung tối đa 30.000 ký tự và prompt không rỗng.', true); return; }
+      if (!regionState.text.trim() || regionState.text.length > 30000 || !selectedPrompt().text.trim()) { notice('Cần nội dung tối đa 30.000 ký tự và prompt không rỗng.', true); return; }
       canceled = false; firstDelta = true; busy = true; controls(); notice('Đang dịch… Bạn có thể bấm Hủy.');
       translationId = String(++request);
-      transport.send({ type: 'translate', requestId: translationId, input: { text: regionState.text, instructions: $('prompt').value, model: $('model').value } });
+      transport.send({ type: 'translate', requestId: translationId, input: { text: regionState.text, instructions: selectedPrompt().text, model: $('model').value } });
     };
     $('cancel').onclick = () => { canceled = true; send('cancel'); controls(); notice('Đã hủy. Giữ bản nháp; bản dịch chưa hoàn tất.', true); };
     function copyText(id, name) {
@@ -148,12 +188,12 @@
         if (active && focus) $(id).focus();
       }
       $('translation-view').hidden = settings; $('settings-view').hidden = !settings;
-      $('translation-result').hidden = settings;
+      $('translation-result').hidden = settings; $('prompt-tooltip').hidden = true;
     }
-    for (const id of ['settings-tab', 'edit-region']) $(id).onpointerdown = event => event.preventDefault();
+    $('settings-tab').onpointerdown = event => event.preventDefault();
     $('translation-tab').onclick = () => showTab(false);
     $('settings-tab').onclick = () => showTab(true);
-    $('edit-region').onclick = () => showTab(true, true);
+    $('more-prompts').onclick = event => { event.preventDefault(); showTab(true); $('template-name').focus(); };
     for (const id of ['translation-tab', 'settings-tab']) $(id).onkeydown = event => {
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
       event.preventDefault(); showTab(event.key === 'End' || (event.key !== 'Home' && id === 'translation-tab'), true);
@@ -167,11 +207,11 @@
       if (event.type === 'status') { connected = Boolean(event.enabled && !event.expired); if (!connected) { connectionError = true; if (!busy) notice(event.expired ? 'Phiên đã hết hạn. Mở backend và kết nối lại ChatGPT. Bản nháp được giữ.' : 'Chưa được phép dịch. Mở backend, đăng nhập ChatGPT rồi Kết nối lại.', true); } controls(); readyNotice(); }
       if (event.type === 'models') { const old = $('model').value; $('model').replaceChildren(new Option('Chọn model', '')); for (const model of event.models || []) $('model').add(new Option(model.name, model.slug)); if (event.models?.length) { $('model').value = event.models.some(model => model.slug === old) ? old : event.models[0].slug; } modelsReady = true; if (!event.models?.length) { connectionError = true; if (!busy) notice('Chưa có model. Kiểm tra backend rồi Kết nối lại.', true); } controls(); readyNotice(); }
       if (event.type === 'prompts') { prompts = event.prompts || {}; renderPrompts(); }
-      if (event.type === 'saved') { const saved = pendingSaves.get(event.requestId); if (saved) { pendingSaves.delete(event.requestId); prompts = { ...prompts, [saved.name]: saved.prompt }; renderPrompts(); if (!busy) notice('Đã lưu prompt theo tên bộ.'); } }
+      if (event.type === 'saved') { const saved = pendingSaves.get(event.requestId); if (saved) { pendingSaves.delete(event.requestId); prompts = { ...prompts, [saved.name]: saved.prompt }; renderPrompts(); $('saved').value = saved.name; if ($('template-name').value.trim() === saved.name && $('template-body').value === saved.prompt) $('template-list').value = saved.name; updateTooltip(); $('template-create').disabled = false; if (!busy) notice('Đã lưu prompt mẫu. Có thể chọn trên trang Dịch.'); } }
       if (event.type === 'delta' && busy && !canceled && active) { if (firstDelta) { $('output').value = ''; firstDelta = false; } $('output').value += event.text; }
       if (event.type === 'done' && busy && active) { busy = false; controls(); notice(canceled ? 'Đã hủy. Giữ bản nháp; bản dịch chưa hoàn tất.' : 'Đã nhận bản dịch hoàn chỉnh. Có thể sửa và sao chép.', canceled); }
       if (event.type === 'error') {
-        if (event.operation === 'promptSave') pendingSaves.delete(event.requestId);
+        if (event.operation === 'promptSave') { pendingSaves.delete(event.requestId); $('template-create').disabled = pendingSaves.size > 0; }
         const translationError = event.operation === 'translate' || (!event.operation && active);
         if (translationError && active) { busy = false; controls(); }
         if (event.operation === 'status' || event.operation === 'models') connectionError = true;

@@ -13,9 +13,13 @@ function setup({ production = false } = {}) {
   receive({ type: 'status', enabled: true }); receive({ type: 'models', models: [{ slug: 'test', name: 'Test' }] });
   return { window, doc: window.document, mounted, $, messages, receive };
 }
+function selectPrompt(s, name, prompt) {
+  s.receive({ type: 'prompts', prompts: { [name]: prompt } });
+  s.$('saved').value = name; s.$('saved').dispatchEvent(new s.window.Event('change'));
+}
 test('panel detects without translating and sends exact reviewed source/prompt/model on explicit click', () => {
   const s = setup(); assert.ok(s.$('source').value.includes('“是谁留下的？”')); assert.ok(!s.messages.some(m => m.type === 'translate'));
-  s.$('prompt').value = 'Giữ tên 林月'; s.$('translate').click();
+  selectPrompt(s, 'Giữ tên', 'Giữ tên 林月'); s.$('translate').click();
   const request = s.messages.find(m => m.type === 'translate'); assert.equal(request.input.text, s.$('source').value); assert.equal(request.input.instructions, 'Giữ tên 林月'); assert.equal(request.input.model, 'test');
   s.receive({ type: 'delta', text: '<b>kết quả</b>' }); assert.equal(s.$('output').value, '<b>kết quả</b>');
   s.receive({ type: 'done' }); assert.match(s.$('notice').textContent, /hoàn chỉnh/); s.mounted.close();
@@ -60,13 +64,18 @@ test('nested paragraph endpoint prefers paragraph instead of ancestor direct tex
 });
 
 
-test('Trạng thái ở trên hàng nút; copy nằm trong góc tiêu đề từng ô', t => {
+test('Trạng thái ở trên hàng nút; copy dạng icon nằm trong từng ô phẳng', t => {
   const s = setup(); t.after(() => s.mounted.close());
   assert.ok(s.$('notice').compareDocumentPosition(s.$('actions')) & 4);
-  for (const [button, heading] of [['copy-source', 'source-heading'], ['copy', 'output-heading']]) {
-    assert.equal(s.$(button).parentElement, s.$(heading).parentElement);
+  for (const [button, field] of [['copy-source', 'source'], ['copy', 'output']]) {
+    assert.equal(s.$(button).parentElement, s.$(field).parentElement);
+    assert.ok(s.$(button).parentElement.classList.contains('text-editor'));
+    assert.equal(s.$(button).textContent.trim(), '');
+    assert.equal(s.$(field).closest('.card'), null);
     assert.ok(s.$(button).getAttribute('aria-label').includes('Sao chép'));
   }
+  assert.equal(s.$('region').textContent, `${s.$('source').value.length} ký tự`);
+  for (const id of ['series', 'save', 'prompt', 'edit-region']) assert.equal(s.$(id), null);
   assert.equal(s.$('source').readOnly, true); assert.equal(s.$('output').readOnly, false);
 });
 
@@ -96,7 +105,8 @@ test('Clipboard lỗi chọn đúng ô để sao chép thủ công, giữ nội 
 
 test('Đổi tab và thu gọn giữ nháp, prompt, model; không gửi yêu cầu dịch', t => {
   const s = setup(); t.after(() => s.mounted.close());
-  s.$('output').value = 'Nháp của tôi'; s.$('prompt').value = 'Hướng dẫn riêng'; s.$('series').value = 'Bộ truyện';
+  s.$('output').value = 'Nháp của tôi'; selectPrompt(s, 'Prompt riêng', 'Hướng dẫn riêng');
+  s.$('template-name').value = 'Nháp mẫu'; s.$('template-body').value = 'Nội dung chưa lưu';
   s.$('settings-tab').click();
   assert.equal(s.$('translation-view').hidden, true); assert.equal(s.$('settings-view').hidden, false);
   assert.equal(s.$('settings-tab').getAttribute('aria-selected'), 'true');
@@ -105,8 +115,8 @@ test('Đổi tab và thu gọn giữ nháp, prompt, model; không gửi yêu c�
   s.$('settings-tab').dispatchEvent(new s.window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
   assert.equal(s.$('translation-tab').getAttribute('aria-selected'), 'true');
   assert.equal(s.$('translation-view').hidden, false); assert.equal(s.$('translation-result').hidden, false);
-  assert.equal(s.$('output').value, 'Nháp của tôi'); assert.equal(s.$('prompt').value, 'Hướng dẫn riêng');
-  assert.equal(s.$('series').value, 'Bộ truyện'); assert.equal(s.$('model').value, 'test');
+  assert.equal(s.$('output').value, 'Nháp của tôi'); assert.equal(s.$('saved').value, 'Prompt riêng');
+  assert.equal(s.$('template-name').value, 'Nháp mẫu'); assert.equal(s.$('template-body').value, 'Nội dung chưa lưu'); assert.equal(s.$('model').value, 'test');
   assert.equal(s.messages.some(message => message.type === 'translate'), false);
 });
 
@@ -117,10 +127,11 @@ test('Đang dịch vẫn hủy được khi chuyển sang Cài đặt', t => {
   s.$('cancel').click(); assert.equal(s.messages.at(-1).type, 'cancel');
 });
 
-test('Chỉnh vùng chọn mở công cụ; thao tác nhận diện đưa về bản gốc', t => {
+test('Xem thêm prompt mở Cài đặt và đưa focus tới tên prompt mẫu', t => {
   const s = setup(); t.after(() => s.mounted.close());
-  s.$('edit-region').click(); assert.equal(s.$('settings-view').hidden, false);
-  s.$('detect').click(); assert.equal(s.$('settings-view').hidden, true); assert.ok(s.$('source').value.length > 0);
+  s.$('more-prompts').click(); assert.equal(s.$('settings-view').hidden, false);
+  assert.equal(s.mounted.host.shadowRoot.activeElement, s.$('template-name'));
+  assert.equal(s.messages.some(message => message.type === 'translate'), false);
 });
 
 
@@ -146,4 +157,102 @@ test('Mở công cụ và lấy vùng bôi đen giữ đúng nguồn đã chọn
   s.$('settings-tab').dispatchEvent(event); assert.equal(event.defaultPrevented, true); s.$('settings-tab').click();
   s.$('selection').click();
   assert.equal(s.$('source').value, expected); assert.equal(s.$('translation-view').hidden, false);
+});
+
+
+test('Tạo prompt mẫu chỉ cập nhật dropdown sau xác nhận lưu và chọn mẫu vừa tạo', t => {
+  const s = setup(); t.after(() => s.mounted.close()); s.$('settings-tab').click();
+  s.$('template-name').value = '  Văn học  '; s.$('template-body').value = 'Giữ nguyên tên riêng.\nDịch tự nhiên.';
+  s.$('template-create').click();
+  const save = s.messages.find(message => message.type === 'promptSave');
+  assert.equal(save.name, 'Văn học'); assert.equal(save.prompt, 'Giữ nguyên tên riêng.\nDịch tự nhiên.');
+  assert.equal(Array.from(s.$('saved').options).some(option => option.value === 'Văn học'), false);
+  s.receive({ type: 'saved', requestId: save.requestId });
+  assert.equal(s.$('saved').value, 'Văn học'); assert.equal(s.$('settings-view').hidden, false);
+  s.$('translation-tab').click(); s.$('translate').click();
+  assert.equal(s.messages.find(message => message.type === 'translate').input.instructions, save.prompt);
+});
+
+test('Tên hoặc nội dung mẫu rỗng bị chặn; lỗi lưu giữ nguyên bản nháp', t => {
+  const s = setup(); t.after(() => s.mounted.close()); s.$('settings-tab').click();
+  s.$('template-name').value = ' '; s.$('template-body').value = 'Nội dung'; s.$('template-create').click();
+  assert.equal(s.messages.some(message => message.type === 'promptSave'), false);
+  s.$('template-name').value = 'Prompt lỗi'; s.$('template-body').value = ' '; s.$('template-create').click();
+  assert.equal(s.messages.some(message => message.type === 'promptSave'), false);
+  s.$('template-body').value = 'Bản nháp giữ lại'; s.$('template-create').click();
+  const save = s.messages.find(message => message.type === 'promptSave');
+  s.receive({ type: 'error', operation: 'promptSave', requestId: save.requestId, message: 'Không ghi được storage' });
+  assert.equal(s.$('template-name').value, 'Prompt lỗi'); assert.equal(s.$('template-body').value, 'Bản nháp giữ lại');
+  assert.equal(Array.from(s.$('saved').options).some(option => option.value === 'Prompt lỗi'), false);
+});
+
+test('Bản nháp Cài đặt không thay prompt đang dùng dịch và mẫu cũ vẫn chọn được', t => {
+  const s = setup(); t.after(() => s.mounted.close());
+  selectPrompt(s, 'Prompt lưu từ bản trước', 'Hướng dẫn đã lưu');
+  s.$('settings-tab').click(); s.$('template-list').value = 'Prompt lưu từ bản trước';
+  s.$('template-list').dispatchEvent(new s.window.Event('change'));
+  assert.equal(s.$('template-name').value, 'Prompt lưu từ bản trước'); assert.equal(s.$('template-body').value, 'Hướng dẫn đã lưu');
+  s.$('template-body').value = 'Chỉnh sửa chưa lưu';
+  s.$('translation-tab').click(); s.$('translate').click();
+  assert.equal(s.messages.find(message => message.type === 'translate').input.instructions, 'Hướng dẫn đã lưu');
+});
+
+test('Tooltip tên in đậm và nội dung nhiều dòng được đưa vào dưới dạng văn bản an toàn', t => {
+  const s = setup(); t.after(() => s.mounted.close());
+  const name = '<img src=x onerror=alert(1)>', body = '<script>bad()</script>\nGiữ tên 林月.';
+  selectPrompt(s, name, body);
+  s.$('prompt-picker').dispatchEvent(new s.window.MouseEvent('mouseenter'));
+  assert.equal(s.$('prompt-tooltip-name').tagName, 'STRONG');
+  assert.equal(s.$('prompt-tooltip-name').textContent, name); assert.equal(s.$('prompt-tooltip-body').textContent, body);
+  assert.equal(s.$('prompt-tooltip').querySelector('img,script'), null);
+});
+
+test('Tạo mới prompt không làm mất mẫu đã lưu hoặc lựa chọn hiện tại', t => {
+  const s = setup(); t.after(() => s.mounted.close()); selectPrompt(s, 'Mẫu đã có', 'Nội dung đã có');
+  s.$('settings-tab').click(); s.$('template-name').value = 'Nháp'; s.$('template-body').value = 'Chưa lưu';
+  s.$('template-new').click();
+  assert.equal(s.$('template-name').value, ''); assert.equal(s.$('template-body').value, '');
+  assert.equal(s.$('saved').value, 'Mẫu đã có');
+  assert.equal(Array.from(s.$('saved').options).some(option => option.value === 'Mẫu đã có'), true);
+});
+
+test('Xác nhận lưu đến muộn không đổi form đã bấm tạo mới', t => {
+  const s = setup(); t.after(() => s.mounted.close()); s.$('settings-tab').click();
+  s.$('template-name').value = 'Mẫu A'; s.$('template-body').value = 'Nội dung A'; s.$('template-create').click();
+  const save = s.messages.find(message => message.type === 'promptSave');
+  s.$('template-new').click(); s.receive({ type: 'saved', requestId: save.requestId });
+  assert.equal(s.$('template-list').value, ''); assert.equal(s.$('template-name').value, ''); assert.equal(s.$('template-body').value, '');
+  assert.equal(s.$('saved').value, 'Mẫu A'); assert.equal(s.$('template-create').disabled, false);
+});
+
+test('Xác nhận lưu A đến muộn không thay mẫu B đang chỉnh', t => {
+  const s = setup(); t.after(() => s.mounted.close());
+  s.receive({ type: 'prompts', prompts: { 'Mẫu A': 'A cũ', 'Mẫu B': 'Nội dung B' } });
+  s.$('settings-tab').click(); s.$('template-list').value = 'Mẫu A'; s.$('template-list').dispatchEvent(new s.window.Event('change'));
+  s.$('template-body').value = 'A mới'; s.$('template-create').click(); const save = s.messages.find(message => message.type === 'promptSave');
+  s.$('template-list').value = 'Mẫu B'; s.$('template-list').dispatchEvent(new s.window.Event('change'));
+  s.receive({ type: 'saved', requestId: save.requestId });
+  assert.equal(s.$('template-list').value, 'Mẫu B'); assert.equal(s.$('template-name').value, 'Mẫu B'); assert.equal(s.$('template-body').value, 'Nội dung B');
+});
+
+test('Cập nhật mẫu chỉ thay nội dung được dùng sau xác nhận, giữ nguyên mẫu khác', t => {
+  const s = setup(); t.after(() => s.mounted.close());
+  s.receive({ type: 'prompts', prompts: { 'Mẫu A': 'A cũ', 'Mẫu B': 'Nội dung B' } });
+  s.$('saved').value = 'Mẫu A'; s.$('saved').dispatchEvent(new s.window.Event('change'));
+  s.$('settings-tab').click(); s.$('template-list').value = 'Mẫu A'; s.$('template-list').dispatchEvent(new s.window.Event('change'));
+  s.$('template-body').value = 'A mới'; s.$('template-create').click(); const save = s.messages.find(message => message.type === 'promptSave');
+  assert.equal(s.$('prompt-tooltip-body').textContent, 'A cũ');
+  s.receive({ type: 'saved', requestId: save.requestId }); assert.equal(s.$('prompt-tooltip-body').textContent, 'A mới');
+  s.$('translation-tab').click(); s.$('translate').click(); assert.equal(s.messages.find(message => message.type === 'translate').input.instructions, 'A mới');
+  s.$('saved').value = 'Mẫu B'; s.$('saved').dispatchEvent(new s.window.Event('change')); assert.equal(s.$('prompt-tooltip-body').textContent, 'Nội dung B');
+});
+
+test('Tooltip có thể focus để đọc prompt dài; đổi focus bên trong không đóng và Escape trả về dropdown', t => {
+  const s = setup(); t.after(() => s.mounted.close()); selectPrompt(s, 'Mẫu dài', 'Nội dung nhiều dòng.\n'.repeat(30));
+  s.$('saved').focus(); assert.equal(s.$('prompt-tooltip').hidden, false); assert.equal(s.$('prompt-tooltip-body').tabIndex, 0);
+  s.$('saved').dispatchEvent(new s.window.FocusEvent('focusout', { bubbles: true, relatedTarget: s.$('prompt-tooltip-body') }));
+  assert.equal(s.$('prompt-tooltip').hidden, false); s.$('prompt-tooltip-body').focus();
+  assert.equal(s.mounted.host.shadowRoot.activeElement, s.$('prompt-tooltip-body'));
+  s.$('prompt-tooltip-body').dispatchEvent(new s.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert.equal(s.$('prompt-tooltip').hidden, true); assert.equal(s.mounted.host.shadowRoot.activeElement, s.$('saved'));
 });

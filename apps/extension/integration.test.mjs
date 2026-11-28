@@ -24,28 +24,51 @@ test('actual worker stream reaches mounted panel and unlocks consumer on done', 
     const encoded=new TextEncoder().encode('{"type":"delta","text":"Lâm Nguyệt"}\n{"type":"done"}\n');
     return new Response(new ReadableStream({start(c){for(let i=0;i<encoded.length;i+=3)c.enqueue(encoded.slice(i,i+3));c.close();}}));
   });
-  const s=await mount(h); s.$('prompt').value='Giữ tên Lâm Nguyệt';s.$('translate').click();
+  const s=await mount(h); s.$('settings-tab').click();
+  s.$('template-name').value='Giữ tên';s.$('template-body').value='Giữ tên Lâm Nguyệt';s.$('template-create').click();
+  await until(()=>s.$('saved').value==='Giữ tên');s.$('translation-tab').click();s.$('translate').click();
   await until(()=>s.$('notice').textContent.includes('hoàn chỉnh'));
   assert.equal(s.$('output').value,'Lâm Nguyệt');assert.equal(s.$('translate').disabled,false);
   const request=h.calls.find(([url])=>url.endsWith('/translate'));assert.equal(JSON.parse(request[1].body).instructions,'Giữ tên Lâm Nguyệt');s.mounted.close();
 });
 test('two saved prompts survive reopening and selecting restores exact instructions', async () => {
   const h=workerHarness(),a=await mount(h,1),b=await mount(h,2);
-  a.$('series').value='Bộ A';a.$('prompt').value='Tên 林安 là Lâm An';a.$('save').click();
-  b.$('series').value='Bộ B';b.$('prompt').value='Chỉ dịch lời truyện';b.$('save').click();
-  await until(()=>a.$('notice').textContent.includes('Đã lưu')&&b.$('notice').textContent.includes('Đã lưu'));
+  a.$('settings-tab').click();a.$('template-name').value='Mẫu A';a.$('template-body').value='Tên 林安 là Lâm An';a.$('template-create').click();
+  b.$('settings-tab').click();b.$('template-name').value='Mẫu B';b.$('template-body').value='Chỉ dịch lời truyện';b.$('template-create').click();
+  await until(()=>a.$('saved').value==='Mẫu A'&&b.$('saved').value==='Mẫu B');
   a.mounted.close();b.mounted.close();const c=await mount(h,3);
   await until(()=>c.$('saved').options.length===3);
-  c.$('saved').value='Bộ A';c.$('saved').dispatchEvent(new c.window.Event('change'));assert.equal(c.$('prompt').value,'Tên 林安 là Lâm An');
-  c.$('saved').value='Bộ B';c.$('saved').dispatchEvent(new c.window.Event('change'));assert.equal(c.$('prompt').value,'Chỉ dịch lời truyện');c.mounted.close();
+  c.$('saved').value='Mẫu A';c.$('saved').dispatchEvent(new c.window.Event('change'));c.$('translate').click();
+  await until(()=>h.calls.filter(([url])=>url.endsWith('/translate')).length===1);
+  assert.equal(JSON.parse(h.calls.filter(([url])=>url.endsWith('/translate'))[0][1].body).instructions,'Tên 林安 là Lâm An');
+  await until(()=>!c.$('translate').disabled);
+  c.$('saved').value='Mẫu B';c.$('saved').dispatchEvent(new c.window.Event('change'));c.$('translate').click();
+  await until(()=>h.calls.filter(([url])=>url.endsWith('/translate')).length===2);
+  assert.equal(JSON.parse(h.calls.filter(([url])=>url.endsWith('/translate'))[1][1].body).instructions,'Chỉ dịch lời truyện');c.mounted.close();
 });
 test('storage error does not create optimistic saved entry or claim success', async () => {
   const h=workerHarness(),s=await mount(h);h.failStorage();
-  s.$('series').value='Không lưu được';s.$('prompt').value='Bản nháp';s.$('save').click();
+  s.$('settings-tab').click();s.$('template-name').value='Không lưu được';s.$('template-body').value='Bản nháp';s.$('template-create').click();
   await until(()=>s.$('notice').textContent.includes('storage failed'));
-  assert.equal(s.$('saved').options.length,1);assert.equal(s.$('prompt').value,'Bản nháp');s.mounted.close();
+  assert.equal(s.$('saved').options.length,1);assert.equal(s.$('template-body').value,'Bản nháp');s.mounted.close();
 });
 test('production panel refuses synthetic translate clicks', async () => {
   const h=workerHarness(),s=await mount(h,9,true);s.$('translate').click();await tick();
   assert.ok(!h.calls.some(([url])=>url.endsWith('/translate')));s.mounted.close();
+});
+
+test('Cập nhật prompt mẫu lưu bền qua mở lại và không thay mẫu khác', async () => {
+  const h = workerHarness(); h.storage.prompts = { 'Mẫu A': 'A ban đầu', 'Mẫu B': 'B giữ nguyên' };
+  const a = await mount(h, 21); await until(() => a.$('template-list').options.length === 3);
+  a.$('settings-tab').click(); a.$('template-list').value = 'Mẫu A'; a.$('template-list').dispatchEvent(new a.window.Event('change'));
+  a.$('template-body').value = 'A đã cập nhật\nGiữ tên riêng.'; a.$('template-create').click();
+  await until(() => h.storage.prompts['Mẫu A'] === 'A đã cập nhật\nGiữ tên riêng.' && !a.$('template-create').disabled);
+  assert.equal(h.storage.prompts['Mẫu B'], 'B giữ nguyên'); a.mounted.close();
+  const b = await mount(h, 22); await until(() => b.$('saved').options.length === 3);
+  b.$('saved').value = 'Mẫu A'; b.$('saved').dispatchEvent(new b.window.Event('change')); b.$('translate').click();
+  await until(() => h.calls.some(([url]) => url.endsWith('/translate')));
+  const request = h.calls.find(([url]) => url.endsWith('/translate'));
+  assert.equal(JSON.parse(request[1].body).instructions, 'A đã cập nhật\nGiữ tên riêng.');
+  b.$('settings-tab').click(); b.$('template-list').value = 'Mẫu B'; b.$('template-list').dispatchEvent(new b.window.Event('change'));
+  assert.equal(b.$('template-body').value, 'B giữ nguyên'); b.mounted.close();
 });
