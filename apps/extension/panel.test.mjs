@@ -8,10 +8,11 @@ function setup({ production = false } = {}) {
   window.Option = function(text, value) { const option = window.document.createElement('option'); option.textContent = text; option.value = value; return option; };
   window.document.body.innerHTML = files[3]; window.setInterval = () => 1; window.clearInterval = () => {};
   window.eval(files[0]); window.eval(files[1]); window.eval(files[2]);
-  let receive; const messages = []; const mounted = window.InkportPanel({ send: message => messages.push(message), onMessage(fn) { receive = fn; }, close() {} }, { production });
+  const region = window.InkportRegion();
+  let receive; const messages = []; const mounted = window.InkportPanel({ send: message => messages.push(message), onMessage(fn) { receive = fn; }, close() {} }, { production, region });
   const $ = id => mounted.host.shadowRoot.getElementById(id);
   receive({ type: 'status', enabled: true }); receive({ type: 'models', models: [{ slug: 'test', name: 'Test' }] });
-  return { window, doc: window.document, mounted, $, messages, receive };
+  return { window, doc: window.document, mounted, $, messages, receive, region };
 }
 function selectPrompt(s, name, prompt) {
   s.receive({ type: 'prompts', prompts: { [name]: prompt } });
@@ -26,8 +27,8 @@ test('panel detects without translating and sends exact reviewed source/prompt/m
 });
 test('manual markers reject inverted endpoints and preview matches accepted new range', () => {
   const s = setup(); const paragraphs = s.doc.querySelectorAll('#chapter p:not([hidden])');
-  s.$('settings-tab').click(); s.$('start').click(); paragraphs[2].click(); assert.equal(s.$('source').value.includes('那天清晨'), false);
-  s.$('settings-tab').click(); s.$('end').click(); paragraphs[0].click(); assert.match(s.$('notice').textContent, /sau mốc đầu/);
+  s.region.command('start'); paragraphs[2].click(); assert.equal(s.$('source').value.includes('那天清晨'), false);
+  s.region.command('end'); paragraphs[0].click(); assert.match(s.$('notice').textContent, /sau mốc đầu/);
   paragraphs[3].click(); assert.ok(s.$('source').value.startsWith('老人把')); s.mounted.close();
 });
 test('cancel followed by done unlocks controls while never claiming completion', () => {
@@ -38,7 +39,7 @@ test('DOM change blocks stale translation and close removes highlights/markers',
   const s = setup(); s.doc.querySelector('#chapter p').textContent += ' đổi DOM';
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(s.$('translate').disabled, true); assert.match(s.$('notice').textContent, /Nhận diện lại/);
-  s.$('detect').click(); assert.equal(s.$('translate').disabled, false); s.mounted.close();
+  s.region.command('detect'); assert.equal(s.$('translate').disabled, false); s.mounted.close();
   assert.equal(s.doc.querySelectorAll('[data-inkport]').length, 0);
 });
 
@@ -58,8 +59,8 @@ test('retry failure before first delta preserves edited draft; unrelated failure
 test('nested paragraph endpoint prefers paragraph instead of ancestor direct text', () => {
   const s = setup();
   s.doc.querySelector('#chapter').innerHTML = '<div>开头。<p>中间段落。</p>结尾。</div><p>最后。</p>';
-  s.$('detect').click(); s.$('start').click(); s.doc.querySelector('#chapter div p').click();
-  s.$('end').click(); s.doc.querySelector('#chapter div p').click();
+  s.region.command('detect'); s.region.command('start'); s.doc.querySelector('#chapter div p').click();
+  s.region.command('end'); s.doc.querySelector('#chapter div p').click();
   assert.equal(s.$('source').value, '中间段落。'); s.mounted.close();
 });
 
@@ -147,7 +148,7 @@ test('Production thu gọn gửi layout đúng và giữ tab/nháp', t => {
   assert.equal(s.$('output').value, 'Bản nháp');
 });
 
-test('Mở công cụ và lấy vùng bôi đen giữ đúng nguồn đã chọn', t => {
+test('Thay vùng nguồn vẫn cập nhật panel mà không cần công cụ trong Cài đặt', t => {
   const s = setup(); t.after(() => s.mounted.close());
   const node = s.doc.querySelector('#chapter p').firstChild;
   const range = s.doc.createRange(); range.setStart(node, 8); range.setEnd(node, 25);
@@ -155,8 +156,8 @@ test('Mở công cụ và lấy vùng bôi đen giữ đúng nguồn đã chọn
   const expected = selection.toString();
   const event = new s.window.PointerEvent('pointerdown', { bubbles: true, cancelable: true });
   s.$('settings-tab').dispatchEvent(event); assert.equal(event.defaultPrevented, true); s.$('settings-tab').click();
-  s.$('selection').click();
-  assert.equal(s.$('source').value, expected); assert.equal(s.$('translation-view').hidden, false);
+  s.region.command('selection');
+  assert.equal(s.$('source').value, expected); assert.equal(s.$('settings-view').hidden, false);
 });
 
 
@@ -255,4 +256,85 @@ test('Tooltip có thể focus để đọc prompt dài; đổi focus bên trong 
   assert.equal(s.mounted.host.shadowRoot.activeElement, s.$('prompt-tooltip-body'));
   s.$('prompt-tooltip-body').dispatchEvent(new s.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   assert.equal(s.$('prompt-tooltip').hidden, true); assert.equal(s.mounted.host.shadowRoot.activeElement, s.$('saved'));
+});
+
+
+test('Tiến trình chờ/stream không giả phần trăm; chỉ đầy khi nhận done, đếm đúng ký tự', t => {
+  const s = setup(); t.after(() => s.mounted.close());
+  assert.equal(s.$('translation-progress-wrap').hidden, true); assert.equal(s.$('output-count').textContent, '0 ký tự');
+  s.$('translate').click(); const request = s.messages.find(message => message.type === 'translate').requestId;
+  assert.equal(s.$('translation-progress-wrap').hidden, false);
+  assert.equal(s.$('translation-progress').hasAttribute('value'), false);
+  assert.equal(s.$('output').getAttribute('aria-busy'), 'true');
+  s.receive({ type: 'delta', requestId: request, text: 'Xin 😀' });
+  assert.equal(s.$('output-count').textContent, '5 ký tự');
+  s.receive({ type: 'delta', requestId: request, text: '\n世界' });
+  assert.equal(s.$('output-count').textContent, '8 ký tự');
+  assert.equal(s.$('translation-progress').hasAttribute('value'), false);
+  s.receive({ type: 'done', requestId: request });
+  assert.equal(s.$('translation-progress').value, 1); assert.match(s.$('translation-progress-label').textContent, /hoàn tất/);
+  assert.equal(s.$('output').getAttribute('aria-busy'), 'false');
+  s.$('output').value = 'Đã sửa 😀'; s.$('output').dispatchEvent(new s.window.Event('input'));
+  assert.equal(s.$('output-count').textContent, '8 ký tự');
+  s.$('output').value = ''; s.$('output').dispatchEvent(new s.window.Event('input'));
+  assert.equal(s.$('output-count').textContent, '0 ký tự');
+});
+
+test('Hủy dừng progress, giữ bản nháp/count và không báo hoàn tất khi delta/done tới muộn', t => {
+  const s = setup(); t.after(() => s.mounted.close()); s.$('translate').click();
+  const request = s.messages.find(message => message.type === 'translate').requestId;
+  s.receive({ type: 'delta', requestId: request, text: 'Nháp' }); s.$('cancel').click();
+  assert.equal(s.$('translation-progress').value, 0); assert.match(s.$('translation-progress-label').textContent, /chưa hoàn tất/);
+  assert.equal(s.$('output').getAttribute('aria-busy'), 'false');
+  s.receive({ type: 'delta', requestId: request, text: 'không nhận' }); s.receive({ type: 'done', requestId: request });
+  assert.equal(s.$('output').value, 'Nháp'); assert.equal(s.$('output-count').textContent, '4 ký tự');
+  assert.equal(s.$('translation-progress').value, 0); assert.match(s.$('translation-progress-label').textContent, /chưa hoàn tất/);
+});
+
+test('Lỗi sớm giữ nháp/count; retry reset thanh và bỏ qua sự kiện request cũ', t => {
+  const s = setup(); t.after(() => s.mounted.close());
+  s.$('output').value = 'Bản cũ'; s.$('output').dispatchEvent(new s.window.Event('input'));
+  s.$('translate').click(); const first = s.messages.find(message => message.type === 'translate').requestId;
+  s.receive({ type: 'error', operation: 'translate', requestId: first, message: 'Hết hạn' });
+  assert.equal(s.$('output').value, 'Bản cũ'); assert.equal(s.$('output-count').textContent, '6 ký tự');
+  assert.equal(s.$('translation-progress').value, 0); assert.equal(s.$('output').getAttribute('aria-busy'), 'false');
+  s.$('translate').click(); const next = s.messages.filter(message => message.type === 'translate').at(-1).requestId;
+  assert.equal(s.$('translation-progress').hasAttribute('value'), false);
+  for (const type of ['delta', 'done', 'error']) s.receive({ type, operation: type === 'error' ? 'translate' : undefined, requestId: first, text: 'Cũ', message: 'Cũ' });
+  assert.equal(s.$('output').value, 'Bản cũ'); assert.equal(s.$('translation-progress').hasAttribute('value'), false);
+  s.receive({ type: 'error', operation: 'models', requestId: 'unrelated', message: 'Không liên quan' });
+  assert.equal(s.$('translation-progress').hasAttribute('value'), false);
+  s.receive({ type: 'delta', requestId: next, text: 'Mới' }); assert.equal(s.$('output-count').textContent, '3 ký tự');
+  s.receive({ type: 'done', requestId: next }); assert.equal(s.$('translation-progress').value, 1);
+});
+
+test('Vùng nguồn đổi khi dịch dừng tiến trình dù đang mở Cài đặt', async t => {
+  const s = setup(); t.after(() => s.mounted.close()); s.$('translate').click();
+  s.$('settings-tab').click(); s.doc.querySelector('#chapter p').textContent += ' Nội dung mới';
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(s.$('translation-progress-wrap').hidden, false);
+  assert.equal(s.$('translation-progress').value, 0); assert.match(s.$('translation-progress-label').textContent, /Đã hủy/);
+  assert.equal(s.$('output').getAttribute('aria-busy'), 'false');
+});
+
+
+test('Lỗi kết nối lúc chưa dịch/sau hoàn tất không tạo trạng thái dịch lỗi giả', t => {
+  const s = setup(); t.after(() => s.mounted.close());
+  s.receive({ type: 'error', message: 'Mất kết nối' });
+  assert.equal(s.$('translation-progress-wrap').hidden, true);
+  s.$('translate').click(); const id = s.messages.find(message => message.type === 'translate').requestId;
+  s.receive({ type: 'delta', requestId: id, text: 'Xong' }); s.receive({ type: 'done', requestId: id });
+  s.receive({ type: 'error', message: 'Mất kết nối' });
+  assert.equal(s.$('translation-progress').value, 1); assert.equal(s.$('translation-progress-label').textContent, 'Dịch hoàn tất.');
+});
+
+test('Emoji tách hai delta vẫn đếm một ký tự; live status không bị tạo lại mỗi delta', t => {
+  const s = setup(); t.after(() => s.mounted.close()); s.$('translate').click();
+  const id = s.messages.find(message => message.type === 'translate').requestId;
+  s.receive({ type: 'delta', requestId: id, text: '\uD83D' });
+  const announcement = s.$('translation-progress-label').firstChild;
+  s.receive({ type: 'delta', requestId: id, text: '\uDE00' });
+  assert.equal(s.$('output-count').textContent, '1 ký tự');
+  assert.equal(s.$('translation-progress-label').firstChild, announcement);
+  s.receive({ type: 'done', requestId: id }); assert.equal(s.$('output-count').textContent, '1 ký tự');
 });
