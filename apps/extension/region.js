@@ -213,7 +213,7 @@
       while (!root.contains(result.blocks.at(-1).element)) root = root.parentElement;
       if (root.matches('p,blockquote,li,h1,h2,h3,td') && root.parentElement && !root.parentElement.matches('body,html')) root = root.parentElement;
       autoScope = { root, nodes: D.blocks(root).flatMap(block => block.nodes) };
-      update(D.snapshot(all.slice(start, end + 1)), 'Đã nhận diện. Kiểm tra vùng tô vàng và hai mốc trước khi dịch.');
+      update(D.snapshot(all.slice(start, end + 1)));
     }
     function choose(event) {
       if (!choosing || (trusted && !event.isTrusted) || event.composedPath().some(node => node.dataset?.inkport)) return;

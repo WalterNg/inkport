@@ -17,6 +17,7 @@
       button:hover:not(:disabled){background:#e9f1e8;border-color:#214B3C}button:disabled{opacity:.45;cursor:default}button.primary{background:#214B3C;color:white;border-color:#214B3C}button.primary:hover:not(:disabled){background:#163e2e}
       button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #214B3C;outline-offset:2px}
       .icon{width:18px;height:18px;flex:none}.window-button{width:30px;height:32px;padding:0;flex:none;font-size:21px}
+      .reconnect-button{width:32px;height:32px;padding:6px;flex:none}
       .tabs{display:flex;gap:4px;background:#eff3ed;padding:4px;border-radius:10px;margin-bottom:10px}.tabs button{flex:1;border-color:transparent;background:transparent;padding:9px}.tabs button[aria-selected="true"]{background:#214B3C;color:white}
       .intro{display:flex;align-items:flex-start;gap:7px;margin:0 0 14px}.intro .icon{width:16px;height:16px;margin-top:2px}
       .card{padding:14px;border:1px solid #dce2dc;border-radius:12px;box-shadow:0 2px 5px #17212508;margin:0 0 12px;background:#F8F5EC}
@@ -24,7 +25,7 @@
       label{display:block;font-size:12px;color:#53615b}.config-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start;margin-bottom:12px}.config-grid label{min-width:0}
       input,select{display:block;width:100%;min-width:0;padding:8px;border:1px solid #aeb8b3;border-radius:7px;background:white;color:#172125;margin-top:4px;font-size:12px;height:35px}
       .config-grid{margin-bottom:8px}.config-grid .model-field{grid-column:auto}
-      .more-prompts{display:block;text-align:right;color:#214B3C;font-size:12px;text-underline-offset:3px;margin-top:8px}.more-prompts:focus-visible{outline:2px solid #214B3C;outline-offset:3px}
+      .more-prompts{display:flex;align-items:center;justify-content:flex-end;gap:5px;color:#214B3C;font-size:12px;text-underline-offset:3px;margin-top:8px}.more-prompts .icon{width:16px;height:16px}.more-prompts:focus-visible{outline:2px solid #214B3C;outline-offset:3px}
       #prompt-picker{position:relative;min-width:0}#prompt-tooltip{position:absolute;left:0;top:100%;margin-top:0;z-index:4;width:350px;max-width:calc(100vw - 90px);padding:12px;border:1px solid #b1bdb2;border-radius:8px;background:#F8F5EC;box-shadow:0 4px 18px #17212522;color:#172125;font-size:12px;overflow-wrap:anywhere}
       #prompt-tooltip strong{display:block}#prompt-tooltip-body{white-space:pre-wrap;margin:6px 0 0;max-height:220px;overflow:auto}
       .text-section{margin:18px 0 0}.text-section .card-heading{margin-bottom:8px}.text-editor{position:relative}.text-editor textarea{padding-right:46px}.text-editor .copy-button{position:absolute;right:18px;top:8px;width:29px;height:29px;padding:6px;background:#eaf0e8;opacity:0;pointer-events:none;transition:opacity .12s}
@@ -54,7 +55,8 @@
       copy: '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V3H3v13h5"/>',
       play: '<path d="m6 3 15 9-15 9V3Z"/>',
       cancel: '<path d="m6 6 12 12M6 18 18 6"/>',
-      link: '<path d="m10 14 4-4M8 16l-2 2a4 4 0 0 1-6-6l5-5a4 4 0 0 1 6 0M16 8l2-2a4 4 0 0 1 6 6l-5 5a4 4 0 0 1-6 0" transform="translate(1 0) scale(.9)"/>',
+      refresh: '<path d="M3 12a9 9 0 0 1 15.36-6.36L21 8M21 3v5h-5M21 12a9 9 0 0 1-15.36 6.36L3 16M3 21v-5h5"/>',
+      arrowRight: '<path d="M4 12h16M13 5l7 7-7 7"/>',
       down: '<path d="M12 3v18M4 13l8 8 8-8"/>',
       info: '<circle cx="12" cy="12" r="10"/><path d="M12 11v6M12 7v1"/>',
     };
@@ -74,7 +76,7 @@
         <p class="note intro">${icon('info')}<span>Kiểm tra vùng gốc trước khi bấm Dịch. Dùng hạn mức ChatGPT qua backend.</span></p>
         <section id="translation-view" role="tabpanel" aria-labelledby="translation-tab">
           <section class="card" aria-labelledby="config-heading">
-            <div class="card-heading">${icon('layers')}<h2 id="config-heading">Cấu hình dịch</h2></div>
+            <div class="card-heading">${icon('layers')}<h2 id="config-heading">Cấu hình dịch</h2><button id="reload" class="reconnect-button" aria-label="Kết nối lại" title="Kết nối lại">${icon('refresh')}</button></div>
             <div class="config-grid">
               <div id="prompt-picker">
                 <label for="saved">Chọn prompt</label><select id="saved" aria-describedby="prompt-tooltip"><option value="">Dịch tiếng Việt</option></select>
@@ -82,7 +84,7 @@
               </div>
               <label for="model" class="model-field">Model<select id="model"><option value="">Đang tải…</option></select></label>
             </div>
-            <a id="more-prompts" class="more-prompts" href="#settings-view">Xem thêm prompt -&gt;</a>
+            <a id="more-prompts" class="more-prompts" href="#settings-view"><span>Xem thêm prompt</span>${icon('arrowRight')}</a>
           </section>
           <section class="text-section" aria-labelledby="source-heading">
             <div class="card-heading">${icon('file')}<h2 id="source-heading"><label for="source" style="font:inherit;color:inherit">Bản gốc đã chọn</label></h2></div>
@@ -105,7 +107,7 @@
         </section>
         <div id="translation-controls">
         <div id="notice" class="notice" role="status" aria-live="polite"></div>
-        <div id="actions" class="row actions"><button id="translate" class="primary" disabled>${icon('play')} Dịch</button><button id="cancel" disabled>${icon('cancel')} Hủy</button><button id="reload">${icon('link')} Kết nối lại</button></div>
+        <div id="actions" class="row actions"><button id="translate" class="primary" disabled>${icon('play')} Dịch</button><button id="cancel" disabled>${icon('cancel')} Hủy</button></div>
         <div id="translation-progress-wrap" hidden><progress id="translation-progress" max="1" value="0" aria-label="Tiến trình dịch" aria-describedby="translation-progress-label"></progress><p id="translation-progress-label" role="status" aria-live="polite"></p></div>
         </div>
         <div id="translation-result">
