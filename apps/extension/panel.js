@@ -1,29 +1,31 @@
 (() => {
   if (globalThis.InkportPanel) return;
+  const assetBase = globalThis.chrome?.runtime?.getURL?.('assets/') || new URL('assets/', document.currentScript?.src || document.baseURI).href;
   globalThis.InkportPanel = function mount(transport, { region = globalThis.InkportRegion?.(), production = false } = {}) {
     const host = document.createElement('div'); host.dataset.inkport = 'panel';
     host.style.cssText = 'all:initial;position:fixed;z-index:2147483647;right:16px;top:16px;';
     document.documentElement.append(host); const shadow = host.attachShadow({ mode: 'open' });
     const style = document.createElement('style'); style.textContent = `
       :host{color-scheme:light}*{box-sizing:border-box}
-      .panel{font:14px/1.5 system-ui;color:#172125;background:#fffdf8;border:1px solid #8a9690;border-radius:16px;box-shadow:0 8px 36px #0004;width:min(448px,calc(100vw - 32px));max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);overflow:auto}
+      .panel{font:14px/1.5 'Be Vietnam Pro',sans-serif;color:#172125;background:#F8F5EC;border:1px solid #8a9690;border-radius:16px;box-shadow:0 8px 36px #0004;width:min(448px,calc(100vw - 32px));max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);overflow:auto}
       .panel.is-collapsed{max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);overflow:hidden}
-      header{display:flex;align-items:center;gap:10px;padding:10px 12px;background:#e9f1e8;position:sticky;top:0;z-index:1}
-      .brand-icon{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:10px;background:#20634c;color:white}.brand-icon svg{width:26px;height:26px}
-      .brand{flex:1;min-width:0}.brand strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:16px;letter-spacing:-.4px}.brand small{display:block;color:#53615b;font-size:11px}
+      header{display:flex;align-items:center;gap:10px;padding:10px 12px;background:#F8F5EC;position:sticky;top:0;z-index:1}
+      .brand-icon{display:block;flex:none;width:44px;height:44px;object-fit:contain}
+      .brand{flex:1;min-width:0}.brand-wordmark{display:inline-flex;align-items:center;gap:9px;white-space:nowrap;color:#214B3C;font:400 44px/1.1 'Zhi Mang Xing',cursive;letter-spacing:-1px}
+      .brand-seal{display:inline-grid;place-items:center;flex:none;width:23px;height:27px;border-radius:4px 3px 5px 3px;background:#A43E35;color:#F8F5EC;font:400 23px/1 'Zhi Mang Xing',cursive;letter-spacing:0;transform:rotate(-5deg)}
       main{padding:14px}button,input,select,textarea{font:inherit}button{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:#eaf0e8;color:#163e2e;border:1px solid #b1bdb2;border-radius:8px;padding:8px 10px;cursor:pointer;line-height:1.3}
-      button:hover:not(:disabled){background:#e9f1e8;border-color:#20634c}button:disabled{opacity:.45;cursor:default}button.primary{background:#20634c;color:white;border-color:#20634c}button.primary:hover:not(:disabled){background:#163e2e}
-      button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #20634c;outline-offset:2px}
+      button:hover:not(:disabled){background:#e9f1e8;border-color:#214B3C}button:disabled{opacity:.45;cursor:default}button.primary{background:#214B3C;color:white;border-color:#214B3C}button.primary:hover:not(:disabled){background:#163e2e}
+      button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #214B3C;outline-offset:2px}
       .icon{width:18px;height:18px;flex:none}.window-button{width:30px;height:32px;padding:0;flex:none;font-size:21px}
-      .tabs{display:flex;gap:4px;background:#eff3ed;padding:4px;border-radius:10px;margin-bottom:10px}.tabs button{flex:1;border-color:transparent;background:transparent;padding:9px}.tabs button[aria-selected="true"]{background:#20634c;color:white}
+      .tabs{display:flex;gap:4px;background:#eff3ed;padding:4px;border-radius:10px;margin-bottom:10px}.tabs button{flex:1;border-color:transparent;background:transparent;padding:9px}.tabs button[aria-selected="true"]{background:#214B3C;color:white}
       .intro{display:flex;align-items:flex-start;gap:7px;margin:0 0 14px}.intro .icon{width:16px;height:16px;margin-top:2px}
-      .card{padding:14px;border:1px solid #dce2dc;border-radius:12px;box-shadow:0 2px 5px #17212508;margin:0 0 12px;background:#fffdf8}
-      .card-heading{display:flex;align-items:center;gap:8px;margin-bottom:12px}.card-heading>.icon{color:#20634c;width:21px;height:21px}.card-heading h2{font-size:16px;line-height:1.4;margin:0;flex:1;min-width:0;letter-spacing:-.2px}.card-heading .muted{font-size:13px;font-weight:400;color:#53615b}
+      .card{padding:14px;border:1px solid #dce2dc;border-radius:12px;box-shadow:0 2px 5px #17212508;margin:0 0 12px;background:#F8F5EC}
+      .card-heading{display:flex;align-items:center;gap:8px;margin-bottom:12px}.card-heading>.icon{color:#214B3C;width:21px;height:21px}.card-heading h2{font-size:16px;line-height:1.4;margin:0;flex:1;min-width:0;letter-spacing:-.2px}.card-heading .muted{font-size:13px;font-weight:400;color:#53615b}
       label{display:block;font-size:12px;color:#53615b}.config-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start;margin-bottom:12px}.config-grid label{min-width:0}
       input,select{display:block;width:100%;min-width:0;padding:8px;border:1px solid #aeb8b3;border-radius:7px;background:white;color:#172125;margin-top:4px;font-size:12px;height:35px}
       .config-grid{margin-bottom:8px}.config-grid .model-field{grid-column:auto}
-      .more-prompts{display:block;text-align:right;color:#20634c;font-size:12px;text-underline-offset:3px;margin-top:8px}.more-prompts:focus-visible{outline:2px solid #20634c;outline-offset:3px}
-      #prompt-picker{position:relative;min-width:0}#prompt-tooltip{position:absolute;left:0;top:100%;margin-top:0;z-index:4;width:350px;max-width:calc(100vw - 90px);padding:12px;border:1px solid #b1bdb2;border-radius:8px;background:#fffdf8;box-shadow:0 4px 18px #17212522;color:#172125;font-size:12px;overflow-wrap:anywhere}
+      .more-prompts{display:block;text-align:right;color:#214B3C;font-size:12px;text-underline-offset:3px;margin-top:8px}.more-prompts:focus-visible{outline:2px solid #214B3C;outline-offset:3px}
+      #prompt-picker{position:relative;min-width:0}#prompt-tooltip{position:absolute;left:0;top:100%;margin-top:0;z-index:4;width:350px;max-width:calc(100vw - 90px);padding:12px;border:1px solid #b1bdb2;border-radius:8px;background:#F8F5EC;box-shadow:0 4px 18px #17212522;color:#172125;font-size:12px;overflow-wrap:anywhere}
       #prompt-tooltip strong{display:block}#prompt-tooltip-body{white-space:pre-wrap;margin:6px 0 0;max-height:220px;overflow:auto}
       .text-section{margin:18px 0 0}.text-section .card-heading{margin-bottom:8px}.text-editor{position:relative}.text-editor textarea{padding-right:46px}.text-editor .copy-button{position:absolute;right:18px;top:8px;width:29px;height:29px;padding:6px;background:#eaf0e8;opacity:0;pointer-events:none;transition:opacity .12s}
       .text-editor:hover .copy-button,.text-editor:focus-within .copy-button{opacity:1;pointer-events:auto}.copy-button:focus-visible{opacity:1;pointer-events:auto}
@@ -35,18 +37,18 @@
       .row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.note{font-size:11px;color:#53615b}.settings-help{margin:0 0 12px}
       .notice{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;margin:14px 0 10px;padding:9px 11px;border:1px solid #dce2dc;border-radius:8px;background:#eff3ed;color:#163e2e}.notice:empty{display:none}.notice.error{background:#ffebdf;color:#85301e;border-color:#e5c4b5}
       .actions{margin:0;gap:8px}.actions button{padding:9px 12px}.actions .primary{min-width:90px}
-      #translation-progress-wrap{margin:12px 0 0}#translation-progress{display:block;width:100%;height:7px;border:0;border-radius:8px;overflow:hidden;accent-color:#20634c;background:#eaf0e8}
-      #translation-progress::-webkit-progress-bar{background:#eaf0e8;border-radius:8px}#translation-progress::-webkit-progress-value{background:#20634c;border-radius:8px}#translation-progress::-moz-progress-bar{background:#20634c}
+      #translation-progress-wrap{margin:12px 0 0}#translation-progress{display:block;width:100%;height:7px;border:0;border-radius:8px;overflow:hidden;accent-color:#214B3C;background:#eaf0e8}
+      #translation-progress::-webkit-progress-bar{background:#eaf0e8;border-radius:8px}#translation-progress::-webkit-progress-value{background:#214B3C;border-radius:8px}#translation-progress::-moz-progress-bar{background:#214B3C}
       #translation-progress-label{margin:5px 0 0;font-size:11px;color:#53615b}.output-footer{margin:8px 0 0}
-      .divider{display:flex;align-items:center;gap:10px;margin:16px 8px;color:#20634c}.divider:before,.divider:after{content:"";height:1px;background:#dce2dc;flex:1}.divider span{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#eff3ed}
+      .divider{display:flex;align-items:center;gap:10px;margin:16px 8px;color:#214B3C}.divider:before,.divider:after{content:"";height:1px;background:#dce2dc;flex:1}.divider span{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#eff3ed}
       [hidden]{display:none!important}
-      @media(max-width:380px){.tabs button{font-size:12px;white-space:nowrap}main{padding:10px}.card{padding:11px}.brand strong{font-size:14px}.config-grid{grid-template-columns:1fr 1fr}.config-grid .model-field{grid-column:auto}.actions{gap:6px}.actions button{padding:8px}.source-footer{align-items:flex-start}}
+      @media(max-width:380px){.tabs button{font-size:12px;white-space:nowrap}main{padding:10px}.card{padding:11px}.brand-wordmark{font-size:36px;gap:6px}.brand-seal{width:20px;height:23px;font-size:20px}.brand-icon{width:38px;height:38px}.config-grid{grid-template-columns:1fr 1fr}.config-grid .model-field{grid-column:auto}.actions{gap:6px}.actions button{padding:8px}.source-footer{align-items:flex-start}}
     `; shadow.append(style);
     const panel = document.createElement('section'); panel.className = 'panel'; panel.setAttribute('aria-label', 'Inkport'); panel.setAttribute('role', 'dialog');
     const paths = {
       book: '<path d="M12 5c-3-3-7-3-10-1v15c3-2 7-2 10 1 3-3 7-3 10-1V4c-3-2-7-2-10 1Z"/><path d="M12 5v15"/>',
       translate: '<path d="M3 5h12M9 2v3M5 5c1 6 4 9 9 12M13 5c-1 6-4 9-10 12M14 21l4-11 4 11M16 17h4"/>',
-      settings: '<path d="m9 3 1-1h4l1 3 3 1 3 1 1 4-2 2-1 3 1 3-3 2-3-1-3 1-2 1-3-3 1-3-1-3-2-2 1-4 3-1Z"/><circle cx="12" cy="12" r="3"/>',
+      settings: '<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831 2.34 2.34 0 0 1 2.33-4.033 2.34 2.34 0 0 0 3.32-1.915Z"/><circle cx="12" cy="12" r="3"/>',
       layers: '<path d="m12 3 10 6-10 6L2 9l10-6ZM2 13l10 6 10-6M2 17l10 6 10-6"/>',
       edit: '<path d="m15 4 5 5M3 21l5-1L21 7a2 2 0 0 0-5-5L3 15v6ZM3 21h18"/>',
       file: '<path d="M14 2H5v20h14V7l-5-5ZM14 2v6h5M8 12h8M8 16h8"/>',
@@ -60,8 +62,8 @@
     const icon = name => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;
     panel.innerHTML = `
       <header>
-        <span class="brand-icon">${icon('book')}</span>
-        <div class="brand"><strong>Inkport · Dịch chương</strong><small>Extension dịch truyện</small></div>
+        <img class="brand-icon" src="${assetBase}icons/icon-128.png" width="44" height="44" alt="">
+        <div class="brand"><span class="brand-wordmark" aria-label="InkPort">InkPort<span class="brand-seal" aria-hidden="true">墨</span></span></div>
         <button id="collapse" class="window-button" aria-label="Thu gọn" aria-expanded="true">−</button>
         <button id="close" class="window-button" aria-label="Đóng">×</button>
       </header>
@@ -90,15 +92,15 @@
           </section>
         </section>
         <section id="settings-view" role="tabpanel" aria-labelledby="settings-tab" hidden>
-          <section class="card" aria-labelledby="templates-heading">
-            <div class="card-heading">${icon('edit')}<h2 id="templates-heading">Kho prompt</h2></div>
+          <section aria-labelledby="templates-heading">
+            <div class="card-heading">${icon('edit')}<h2 id="templates-heading">Prompt của bạn</h2></div>
             <p class="note settings-help">Chọn prompt để xem và chỉnh sửa, hoặc tạo prompt mới để dùng trên trang Dịch.</p>
             <label for="template-list">Chọn prompt<select id="template-list"><option value="">Tạo mẫu mới</option></select></label>
             <label for="template-name" class="template-field">Tên prompt</label><input id="template-name" placeholder="Ví dụ: Dịch truyện cổ trang" maxlength="120">
             <label for="template-body" class="template-field">Nội dung prompt</label><textarea id="template-body" maxlength="8000" placeholder="Nhập hướng dẫn dịch cho mẫu này…"></textarea>
             <div id="template-notice" class="notice" role="status" aria-live="polite"></div>
             <button id="prompts-retry" hidden>Tải lại kho prompt</button>
-            <div class="template-actions"><button id="template-create" class="primary">Tạo prompt mẫu</button><button id="template-new">Mẫu mới</button></div>
+            <div class="template-actions"><button id="template-create" class="primary">Tạo prompt mẫu</button></div>
           </section>
         </section>
         <div id="translation-controls">
@@ -174,7 +176,6 @@
       const name = $('template-list').value;
       $('template-name').value = name; $('template-body').value = Object.hasOwn(prompts, name) ? prompts[name] : ''; templateButton();
     };
-    $('template-new').onclick = () => { notice('', false, 'template-notice'); $('template-list').value = ''; $('template-name').value = ''; $('template-body').value = ''; templateButton(); $('template-name').focus(); };
     const showTooltip = () => { updateTooltip(); $('prompt-tooltip').hidden = false; };
     $('prompt-picker').onmouseenter = showTooltip;
     $('prompt-picker').onmouseleave = () => { if (!$('prompt-picker').contains(shadow.activeElement)) $('prompt-tooltip').hidden = true; };

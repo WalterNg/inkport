@@ -32,7 +32,7 @@ export async function createPrototype({ port = 1455, dataDir = join(root, '.loca
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+    res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
     try {
       if (req.headers.host !== new URL(origin).host) throw new PublicError('Host không hợp lệ.', 403);
       const url = new URL(req.url, origin);
@@ -55,11 +55,16 @@ export async function createPrototype({ port = 1455, dataDir = join(root, '.loca
         '/demo/region.js': ['region.js', 'text/javascript'],
         '/demo/content.js': ['content.js', 'text/javascript'],
       };
+      const brandAsset = /^\/demo\/(assets\/(?:brand\.css|fonts\/(?:BeVietnamPro-(?:Regular|Medium|SemiBold)|ZhiMangXing-Wordmark)\.ttf|icons\/icon-(?:16|32|48|128|256)\.png))$/.exec(url.pathname);
+      if (req.method === 'GET' && brandAsset) {
+        const type = brandAsset[1].endsWith('.ttf') ? 'font/ttf' : brandAsset[1].endsWith('.png') ? 'image/png' : 'text/css';
+        send(res, 200, await readFile(join(root, '../../apps/extension', brandAsset[1])), type); return;
+      }
       if (req.method === 'GET' && demoFiles[url.pathname]) {
         const [name, type] = demoFiles[url.pathname];
         if (url.pathname === '/demo/chapter') {
           res.setHeader('Set-Cookie', `inkport_session=${session}; HttpOnly; SameSite=Strict; Path=/`);
-          res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+          res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
         }
         try { send(res, 200, await readFile(join(root, '../../apps/extension', name), 'utf8'), `${type}; charset=utf-8`); }
         catch (e) { if (e.code === 'ENOENT') throw new PublicError('Trang kiểm thử chưa sẵn sàng.', 404); throw e; }

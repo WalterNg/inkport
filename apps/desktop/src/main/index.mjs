@@ -13,7 +13,11 @@ const here = dirname(fileURLToPath(import.meta.url));
 const rendererURL = pathToFileURL(join(here, '../renderer/index.html')).href;
 const platform = process.platform === 'darwin' ? macos : windows;
 let window, tray, backend, starting, quitting = false, shutdown = false, startup = false, bootError = null;
+// Giữ nguyên kho phiên/khóa hiện hữu dù tên hiển thị đổi thành InkPort.
 app.setName('Inkport');
+const legacyUserData = app.getPath('userData');
+app.setName('InkPort');
+app.setPath('userData', legacyUserData);
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => { if (window) showWindow(window); });
@@ -36,7 +40,7 @@ else {
       if (starting) return starting;
       starting = (async () => {
         try { backend = await createPrototype({ dataDir, profileStore, companion: true }); bootError = null; }
-        catch (error) { bootError = error.code === 'EADDRINUSE' ? 'Cổng 1455 đang được ứng dụng khác sử dụng. Inkport không kết nối hoặc đóng ứng dụng đó. Hãy giải phóng cổng rồi thử lại.' : storageMessage; }
+        catch (error) { bootError = error.code === 'EADDRINUSE' ? 'Cổng 1455 đang được ứng dụng khác sử dụng. InkPort không kết nối hoặc đóng ứng dụng đó. Hãy giải phóng cổng rồi thử lại.' : storageMessage; }
       })();
       try { await starting; } finally { starting = null; }
     };
@@ -70,8 +74,9 @@ else {
       startup: async enabled => { platform.setStartup(app, enabled); startup = platform.loginSettings(app); return { enabled: startup }; },
       quit: async () => { setImmediate(() => app.quit()); return { quitting: true }; },
     });
-    window = new BrowserWindow({ width: 620, height: 760, minWidth: 480, minHeight: 650, title: 'Inkport', show: false,
+    window = new BrowserWindow({ width: 620, height: 760, minWidth: 480, minHeight: 650, title: 'InkPort', icon: join(here, '../../assets/icon-macos.png'), show: false,
       webPreferences: { preload: join(here, '../preload/index.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } });
+    if (process.platform === 'darwin') app.dock?.setIcon(join(here, '../../assets/icon-macos.png'));
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     window.webContents.on('will-navigate', event => event.preventDefault());
     window.webContents.on('will-attach-webview', event => event.preventDefault());
@@ -80,8 +85,8 @@ else {
     let image = nativeImage.createFromPath(join(here, '../../assets', platform.trayAsset));
     if (process.platform === 'darwin') image.setTemplateImage(true);
     tray = new Tray(image);
-    tray.setToolTip('Inkport — dịch khi bạn bấm');
-    tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Mở Inkport', click: () => showWindow(window) }, { type: 'separator' }, { label: 'Thoát Inkport', click: () => app.quit() }]));
+    tray.setToolTip('InkPort — dịch khi bạn bấm');
+    tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Mở InkPort', click: () => showWindow(window) }, { type: 'separator' }, { label: 'Thoát InkPort', click: () => app.quit() }]));
     tray.on('click', () => showWindow(window));
     await window.loadURL(rendererURL);
     await start();

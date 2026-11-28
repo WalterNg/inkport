@@ -18,7 +18,7 @@ for (const file of applicationFiles.filter(file => file !== 'package.json')) {
   assert.deepEqual(await readFile(join(stage, file)), await readFile(join(root, file)), `Stage khác source: ${file}`);
 }
 const unpacked = join(root, 'dist/inkport-extension');
-assert.deepEqual((await readdir(unpacked)).sort(), [...extensionFiles].sort());
+assert.deepEqual((await walk(unpacked)).map(path => relative(unpacked, path).replaceAll('\\', '/')).sort(), [...extensionFiles].sort());
 for (const file of extensionFiles) assert.deepEqual(await readFile(join(unpacked,file)), await readFile(join(root,'apps/extension',file)), `Extension khác source: ${file}`);
 const releases = join(root,'dist/releases');
 const archives = (await walk(releases)).filter(path => path.endsWith('/app.asar') || path.endsWith('\\app.asar'));

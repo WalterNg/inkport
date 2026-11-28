@@ -1,0 +1,15 @@
+{
+  "source": "ba8098f7ac833bb126dadfc2a1462f1c15bd6ba847d5f9c28a4cde79d592d461",
+  "files": {
+    "apps/desktop/assets/icon-macos.png": "f38b404200368b4600a73b5f905e8cc0e9c2d7a83ec354344db682274f4dbabd",
+    "apps/desktop/assets/icon-windows.ico": "71307af7e6bc6ea5de5a9278db5d3924479c7767b72353e8082cb8992f4f4d65",
+    "apps/desktop/assets/trayTemplate.png": "bbaf5ecd713f540538a36b8775dd4d30ed8fb2152ac9e02b1863a76d1d756d17",
+    "apps/desktop/assets/trayTemplate@2x.png": "c8093249a41a976c1b9040694ef85e30a7792faf70f034212e392e051d555ab1",
+    "apps/desktop/assets/tray-windows.png": "58fa5441ddcad4cc80ef72abcf5ac0dfdbf2fa776c6807528fc3c1f03ed3a94c",
+    "apps/extension/assets/icons/icon-16.png": "b45cd3734beb50db260fa142e6bd74ad5f279dca32dd882f1b1c0f52b10e4926",
+    "apps/extension/assets/icons/icon-32.png": "58fa5441ddcad4cc80ef72abcf5ac0dfdbf2fa776c6807528fc3c1f03ed3a94c",
+    "apps/extension/assets/icons/icon-48.png": "d71980a4620056ab78e2943428e4d0db93802ef163104c0512f89197be4edddc",
+    "apps/extension/assets/icons/icon-128.png": "8f96babe96a8cae53bb5ae15a7ee2d33cca4b84772dc71c393fa9ad0de515c18",
+    "apps/extension/assets/icons/icon-256.png": "0b3fc59d2c37bb05d632fea0ec902993a64eea560650f27e7f81b87240807fee"
+  }
+}

@@ -78,6 +78,9 @@ test('Trạng thái ở trên hàng nút; copy dạng icon nằm trong từng ô
   }
   assert.equal(s.$('region').textContent, `${s.$('source').value.length} ký tự`);
   for (const id of ['series', 'save', 'prompt', 'edit-region']) assert.equal(s.$(id), null);
+  assert.equal(s.$('template-new'), null);
+  assert.equal(s.$('templates-heading').textContent, 'Prompt của bạn');
+  assert.equal(s.$('templates-heading').closest('.card'), null);
   assert.equal(s.$('source').readOnly, true); assert.equal(s.$('output').readOnly, false);
 });
 
@@ -213,7 +216,7 @@ test('Tooltip tên in đậm và nội dung nhiều dòng được đưa vào d�
 test('Tạo mới prompt không làm mất mẫu đã lưu hoặc lựa chọn hiện tại', t => {
   const s = setup(); t.after(() => s.mounted.close()); selectPrompt(s, 'Mẫu đã có', 'Nội dung đã có');
   s.$('settings-tab').click(); s.$('template-name').value = 'Nháp'; s.$('template-body').value = 'Chưa lưu';
-  s.$('template-new').click();
+  s.$('template-list').value = ''; s.$('template-list').dispatchEvent(new s.window.Event('change'));
   assert.equal(s.$('template-name').value, ''); assert.equal(s.$('template-body').value, '');
   assert.equal(s.$('saved').value, 'Mẫu đã có');
   assert.equal(Array.from(s.$('saved').options).some(option => option.value === 'Mẫu đã có'), true);
@@ -223,7 +226,7 @@ test('Xác nhận lưu đến muộn không đổi form đã bấm tạo mới',
   const s = setup(); t.after(() => s.mounted.close()); s.$('settings-tab').click();
   s.$('template-name').value = 'Mẫu A'; s.$('template-body').value = 'Nội dung A'; s.$('template-create').click();
   const save = s.messages.find(message => message.type === 'promptSave');
-  s.$('template-new').click(); s.receive({ type: 'saved', requestId: save.requestId });
+  s.$('template-list').value = ''; s.$('template-list').dispatchEvent(new s.window.Event('change')); s.receive({ type: 'saved', requestId: save.requestId });
   assert.equal(s.$('template-list').value, ''); assert.equal(s.$('template-name').value, ''); assert.equal(s.$('template-body').value, '');
   assert.equal(s.$('saved').value, 'Mẫu A'); assert.equal(s.$('template-create').disabled, false);
 });
