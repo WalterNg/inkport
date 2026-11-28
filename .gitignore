@@ -8,6 +8,19 @@ _bmad
 
 # Thông tin đăng nhập và cấu hình riêng trên máy
 .local/
+.aws/
+*.pem
+*.key
+*.p12
+*.pfx
+session.enc
+connection.json
+registration.json
+extension-pair.json
+session.enc.*.tmp
+connection.json.*.tmp
+registration.json.*.tmp
+extension-pair.json.*.tmp
 .env
 .env.*
 !.env.example
