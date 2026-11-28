@@ -11,6 +11,9 @@ import { backendFiles, desktopFiles, extensionFiles } from './release-files.mjs'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const target = process.argv[2];
 if (!['mac', 'win', 'extension'].includes(target)) throw Error('Chọn mac, win hoặc extension.');
+const arch = process.argv.find(arg => arg.startsWith('--arch='))?.slice(7) || (target === 'mac' ? 'arm64' : 'x64');
+if (target !== 'extension' && !((target === 'mac' && arch === 'arm64') || (target === 'win' && arch === 'x64')))
+  throw Error('Chỉ hỗ trợ mac arm64 hoặc win x64.');
 const metadata = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
 await verifyBranding();
 const releases = join(root, 'dist/releases');
@@ -35,8 +38,6 @@ if (target !== 'extension') {
   }
   const require = createRequire(import.meta.url), config = require('../apps/desktop/build/electron-builder.cjs');
   const { build, Platform, Arch } = await import('electron-builder');
-  const arch = process.argv.find(arg => arg.startsWith('--arch='))?.slice(7) || (target === 'win' ? 'x64' : process.arch);
-  if (!['arm64', 'x64'].includes(arch) || (target === 'win' && arch !== 'x64')) throw Error('Kiến trúc không được hỗ trợ.');
   process.env.CSC_IDENTITY_AUTO_DISCOVERY = 'false';
   await build({ projectDir: root, config, targets: (target === 'mac' ? Platform.MAC : Platform.WINDOWS).createTarget(undefined, Arch[arch]), publish: 'never' });
 }

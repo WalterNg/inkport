@@ -8,7 +8,6 @@ const projectRoot = fileURLToPath(new URL('../', import.meta.url));
 export const downloadNames = [
   'InkPort-Windows-x64.exe',
   'InkPort-macOS-arm64.dmg',
-  'InkPort-macOS-x64.dmg',
   'InkPort-extension.zip',
 ];
 
@@ -18,8 +17,8 @@ export function validateTag(tag, version) {
 }
 
 export async function prepareDownloads(root, target, arch) {
-  if (!((target === 'mac' && ['arm64', 'x64'].includes(arch)) || (target === 'win' && arch === 'x64')))
-    throw Error('Chỉ hỗ trợ mac arm64, mac x64 hoặc win x64.');
+  if (!((target === 'mac' && arch === 'arm64') || (target === 'win' && arch === 'x64')))
+    throw Error('Chỉ hỗ trợ mac arm64 hoặc win x64.');
   const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
   const plan = [[`InkPort-${version}-${target}-${arch}-unsigned.${target === 'mac' ? 'dmg' : 'exe'}`,
     target === 'mac' ? `InkPort-macOS-${arch}.dmg` : 'InkPort-Windows-x64.exe']];
@@ -42,7 +41,7 @@ export async function prepareDownloads(root, target, arch) {
 export async function verifyDownloads(directory) {
   const files = (await readdir(directory)).filter(name => name !== 'SHA256SUMS.txt').sort();
   if (JSON.stringify(files) !== JSON.stringify([...downloadNames].sort()))
-    throw Error('Phải có đúng 4 file tải: Windows, Mac arm64, Mac x64 và extension.');
+    throw Error('Phải có đúng 3 file tải: Windows, Mac Apple Silicon và extension.');
   const lines = [];
   for (const name of files) {
     const path = join(directory, name), info = await stat(path);
@@ -63,6 +62,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       validateTag(process.env.RELEASE_TAG, version);
     } else if (command === 'prepare') console.log(await prepareDownloads(projectRoot, target, arch));
     else if (command === 'verify') console.log(await verifyDownloads(join(projectRoot, 'dist/downloads')));
-    else throw Error('Dùng: tag | prepare <mac|win> <arm64|x64> | verify.');
+    else throw Error('Dùng: tag | prepare mac arm64 | prepare win x64 | verify.');
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

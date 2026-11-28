@@ -11,7 +11,6 @@
 <p align="center">
   <a href="https://github.com/WalterNg/inkport/releases/latest/download/InkPort-Windows-x64.exe"><img src="https://img.shields.io/badge/Tải_cho-Windows_x64-214B3C?style=for-the-badge" alt="Tải cho Windows x64"></a>
   <a href="https://github.com/WalterNg/inkport/releases/latest/download/InkPort-macOS-arm64.dmg"><img src="https://img.shields.io/badge/Tải_cho-Mac_Apple_Silicon-214B3C?style=for-the-badge" alt="Tải cho Mac Apple Silicon"></a>
-  <a href="https://github.com/WalterNg/inkport/releases/latest/download/InkPort-macOS-x64.dmg"><img src="https://img.shields.io/badge/Tải_cho-Mac_Intel-214B3C?style=for-the-badge" alt="Tải cho Mac Intel"></a>
   <a href="https://github.com/WalterNg/inkport/releases/latest/download/InkPort-extension.zip"><img src="https://img.shields.io/badge/Tải-Chrome_extension-A43E35?style=for-the-badge" alt="Tải extension Chrome"></a>
 </p>
 
@@ -51,7 +50,7 @@ InkPort giúp bạn dịch truyện Trung–Việt mà bớt phải chuyển tab
 
 Bạn cần tải **2 phần**: ứng dụng InkPort cho máy tính và extension cho Chrome.
 
-1. Bấm **Tải cho Windows**, **Tải cho Mac Apple Silicon** hoặc **Tải cho Mac Intel** ở đầu trang, đúng với máy của bạn. File bộ cài sẽ được tải trực tiếp.
+1. Bấm **Tải cho Windows** hoặc **Tải cho Mac Apple Silicon** ở đầu trang, đúng với máy của bạn. File bộ cài sẽ được tải trực tiếp.
 2. Bấm thêm **Tải Chrome extension** để tải file `InkPort-extension.zip`.
 3. Mở thư mục **Downloads / Tải xuống** trên máy và làm tiếp phần [Cài đặt và kết nối](#cài-đặt-và-kết-nối).
 
@@ -59,10 +58,9 @@ Bạn cần tải **2 phần**: ứng dụng InkPort cho máy tính và extensio
 | --- | --- |
 | Windows x64 | [InkPort-Windows-x64.exe](https://github.com/WalterNg/inkport/releases/latest/download/InkPort-Windows-x64.exe) |
 | macOS Apple Silicon — M1, M2, M3… | [InkPort-macOS-arm64.dmg](https://github.com/WalterNg/inkport/releases/latest/download/InkPort-macOS-arm64.dmg) |
-| macOS Intel | [InkPort-macOS-x64.dmg](https://github.com/WalterNg/inkport/releases/latest/download/InkPort-macOS-x64.dmg) |
 | Extension Chrome — cần cho cả Windows và macOS | [InkPort-extension.zip](https://github.com/WalterNg/inkport/releases/latest/download/InkPort-extension.zip) |
 
-Nếu chưa biết loại chip của máy Mac, mở menu **Apple → About This Mac / Giới thiệu về máy Mac này**: máy ghi **Apple M…** chọn `arm64`; máy ghi **Intel** chọn `x64`.
+macOS chỉ hỗ trợ **Apple Silicon (M1 trở lên)**. Bạn có thể kiểm tra chip trong **Apple → About This Mac / Giới thiệu về máy Mac này**. Mac Intel không được hỗ trợ.
 
 Các nút luôn trỏ tới bản phát hành mới nhất; không cần đăng nhập GitHub hoặc tải qua Actions. Bạn cũng có thể mở [tất cả bản phát hành](https://github.com/WalterNg/inkport/releases) để tải phiên bản cụ thể và file checksum `SHA256SUMS.txt`.
 
