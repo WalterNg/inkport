@@ -29,7 +29,7 @@ test('panel detects without translating and sends exact reviewed source/prompt/m
 test('manual markers reject inverted endpoints and preview matches accepted new range', () => {
   const s = setup(); const paragraphs = s.doc.querySelectorAll('#chapter p:not([hidden])');
   s.region.command('start'); paragraphs[2].click(); assert.equal(s.$('source').value.includes('那天清晨'), false);
-  s.region.command('end'); paragraphs[0].click(); assert.match(s.$('region-notice').textContent, /sau mốc đầu/);
+  const before = s.$('source').value; s.region.command('end'); paragraphs[0].click(); assert.equal(s.$('source').value, before);
   paragraphs[3].click(); assert.ok(s.$('source').value.startsWith('老人把')); s.mounted.close();
 });
 test('cancel followed by done unlocks controls while never claiming completion', () => {
@@ -39,7 +39,7 @@ test('cancel followed by done unlocks controls while never claiming completion',
 test('DOM change blocks stale translation and close removes highlights/markers', async () => {
   const s = setup(); s.doc.querySelector('#chapter p').textContent += ' đổi DOM';
   await new Promise(resolve => setTimeout(resolve, 10));
-  assert.equal(s.$('translate').disabled, true); assert.match(s.$('region-notice').textContent, /đang cập nhật/);
+  assert.equal(s.$('translate').disabled, true); assert.equal(s.$('source').value, '');
   await new Promise(resolve => setTimeout(resolve, 350)); assert.equal(s.$('translate').disabled, false); s.mounted.close();
   assert.equal(s.doc.querySelectorAll('[data-inkport]').length, 0);
 });
@@ -77,6 +77,8 @@ test('Trạng thái ở trên hàng nút; copy dạng icon nằm trong từng ô
     assert.ok(s.$(button).getAttribute('aria-label').includes('Sao chép'));
   }
   assert.equal(s.$('region').textContent, `${s.$('source').value.length} ký tự`);
+  assert.equal(s.$('region-notice'), null);
+  assert.equal(s.$('notice').textContent, 'Sẵn sàng dịch.');
   for (const id of ['series', 'save', 'prompt', 'edit-region']) assert.equal(s.$(id), null);
   assert.equal(s.$('template-new'), null);
   assert.equal(s.$('templates-heading').textContent, 'Prompt của bạn');
@@ -412,10 +414,10 @@ test('DOM như Google Dịch tự cập nhật nguồn mới, giữ nháp/prompt
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(s.$('translate').disabled, true);
   assert.equal(s.$('source').value, '');
-  // Kết nối lại không làm mất trạng thái cập nhật vùng nguồn.
+  // Kết nối lại không bật Dịch khi vùng nguồn đang cập nhật.
   s.$('reload').click(); s.receive({ type: 'status', enabled: true });
   s.receive({ type: 'models', models: [{ slug: 'default', name: 'Mặc định' }, { slug: 'chosen', name: 'Đã chọn' }] });
-  assert.match(s.$('region-notice').textContent, /đang cập nhật/);
+  assert.equal(s.$('source').value, '');
   await new Promise(resolve => setTimeout(resolve, 350));
   assert.ok(s.$('source').value.includes(translated.textContent.trim()));
   assert.ok(!s.$('source').value.includes(original));
@@ -434,7 +436,7 @@ test('Trang đổi liên tiếp chỉ lấy nguồn sau nhịp cuối; nội dun
   const chapter = s.doc.querySelector('#chapter'); chapter.innerHTML = '<p>Đang tải…</p>';
   await new Promise(resolve => setTimeout(resolve, 350));
   assert.equal(s.$('translate').disabled, true);
-  assert.match(s.$('region-notice').textContent, /Chưa nhận diện/);
+  assert.equal(s.$('source').value, '');
   chapter.querySelector('p').textContent = 'Bản tạm đủ dài. '.repeat(30);
   await new Promise(resolve => setTimeout(resolve, 180));
   chapter.querySelector('p').textContent = 'Nội dung cuối cùng. '.repeat(30);
@@ -456,7 +458,7 @@ test('Đổi nguồn khi streaming hủy lượt cũ, bỏ delta muộn rồi t�
   s.receive({ type: 'delta', requestId: id, text: 'Phần cũ tới muộn' });
   s.receive({ type: 'done', requestId: id });
   assert.equal(s.$('translate').disabled, true);
-  assert.match(s.$('region-notice').textContent, /đang cập nhật/);
+  assert.equal(s.$('source').value, '');
   await new Promise(resolve => setTimeout(resolve, 350));
   assert.equal(s.$('output').value, 'Phần đã dịch');
   assert.equal(s.$('translate').disabled, false);

@@ -19,7 +19,7 @@
       .icon{width:18px;height:18px;flex:none}.window-button{width:30px;height:32px;padding:0;flex:none;font-size:21px}
       .reconnect-button{width:32px;height:32px;padding:6px;flex:none}
       .tabs{display:flex;gap:4px;background:#eff3ed;padding:4px;border-radius:10px;margin-bottom:10px}.tabs button{flex:1;border-color:transparent;background:transparent;padding:9px}.tabs button[aria-selected="true"]{background:#214B3C;color:white}
-      .intro{display:flex;align-items:flex-start;gap:7px;margin:0 0 14px}.intro .icon{width:16px;height:16px;margin-top:2px}
+      .intro{display:flex;align-items:center;gap:7px;margin:0 0 14px}.intro .icon{width:16px;height:16px}
       .card{padding:14px;border:1px solid #dce2dc;border-radius:12px;box-shadow:0 2px 5px #17212508;margin:0 0 12px;background:#F8F5EC}
       .card-heading{display:flex;align-items:center;gap:8px;margin-bottom:12px}.card-heading>.icon{color:#214B3C;width:21px;height:21px}.card-heading h2{font-size:16px;line-height:1.4;margin:0;flex:1;min-width:0;letter-spacing:-.2px}.card-heading .muted{font-size:13px;font-weight:400;color:#53615b}
       label{display:block;font-size:12px;color:#53615b}.config-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start;margin-bottom:12px}.config-grid label{min-width:0}
@@ -73,7 +73,7 @@
           <button id="translation-tab" role="tab" aria-controls="translation-view" aria-selected="true">${icon('translate')} Dịch chương</button>
           <button id="settings-tab" role="tab" aria-controls="settings-view" aria-selected="false" tabindex="-1">${icon('settings')} Cài đặt</button>
         </div>
-        <p class="note intro">${icon('info')}<span>Kiểm tra vùng gốc trước khi bấm Dịch. Dùng hạn mức ChatGPT qua backend.</span></p>
+        <p class="note intro">${icon('info')}<span>Dùng hạn mức ChatGPT qua backend.</span></p>
         <section id="translation-view" role="tabpanel" aria-labelledby="translation-tab">
           <section class="card" aria-labelledby="config-heading">
             <div class="card-heading">${icon('layers')}<h2 id="config-heading">Cấu hình dịch</h2><button id="reload" class="reconnect-button" aria-label="Kết nối lại" title="Kết nối lại">${icon('refresh')}</button></div>
@@ -88,9 +88,8 @@
           </section>
           <section class="text-section" aria-labelledby="source-heading">
             <div class="card-heading">${icon('file')}<h2 id="source-heading"><label for="source" style="font:inherit;color:inherit">Bản gốc đã chọn</label></h2></div>
-            <div class="text-editor"><textarea id="source" readonly aria-describedby="region region-notice"></textarea><button id="copy-source" class="copy-button" aria-label="Sao chép bản gốc" title="Sao chép bản gốc">${icon('copy')}</button></div>
+            <div class="text-editor"><textarea id="source" readonly aria-describedby="region"></textarea><button id="copy-source" class="copy-button" aria-label="Sao chép bản gốc" title="Sao chép bản gốc">${icon('copy')}</button></div>
             <div class="source-footer"><p id="region" class="note"></p></div>
-            <div id="region-notice" class="notice" role="status" aria-live="polite"></div>
           </section>
         </section>
         <section id="settings-view" role="tabpanel" aria-labelledby="settings-tab" hidden>
@@ -144,10 +143,9 @@
       }[status];
     }
     function controls() { $('template-create').disabled = !promptsReady || pendingSaves.size > 0; $('translate').disabled = busy || !connected || !promptsReady || !regionState.valid || !$('model').value; $('cancel').disabled = !busy; for (const id of ['model','reload']) $(id).disabled = busy; }
-    function readyNotice() { if (checking && connected && modelsReady && !connectionError && !busy) { checking = false; notice('Sẵn sàng. Kiểm tra vùng gốc rồi bấm Dịch.'); } }
+    function readyNotice() { if (checking && connected && modelsReady && !connectionError && !busy) { checking = false; notice('Sẵn sàng dịch.'); } }
     function regionEvent(event) {
       regionState = event; $('source').value = event.text || ''; $('region').textContent = `${(event.text || '').length} ký tự`;
-      notice(event.message || '', event.error, 'region-notice');
       if (busy && !event.valid) { canceled = true; progress('canceled'); send('cancel'); }
       controls();
     }
@@ -190,7 +188,7 @@
     $('reload').onclick = reload;
     $('translate').onclick = event => {
       if ((production && !event.isTrusted) || busy || !promptsReady) return;
-      if (!region.state().valid) { regionState.valid = false; controls(); notice('Nội dung trang đang thay đổi. Chờ vùng gốc cập nhật rồi kiểm tra trước khi dịch.', true, 'region-notice'); return; }
+      if (!region.state().valid) { regionState.valid = false; controls(); return; }
       if (!regionState.text.trim() || regionState.text.length > 30000 || !selectedPrompt().text.trim()) { notice('Cần nội dung tối đa 30.000 ký tự và prompt không rỗng.', true); return; }
       canceled = false; firstDelta = true; busy = true; outputCount(); progress('waiting'); controls(); notice('Đang dịch… Bạn có thể bấm Hủy.');
       translationId = String(++request);
