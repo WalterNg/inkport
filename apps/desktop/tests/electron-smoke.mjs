@@ -30,6 +30,10 @@ if (second) {
     const preferences = window.webContents.getLastWebPreferences();
     assert.equal(preferences.sandbox, true); assert.equal(preferences.contextIsolation, true); assert.equal(preferences.nodeIntegration, false);
     assert.equal(await window.webContents.executeJavaScript('typeof require'), 'undefined');
+    window.show();
+    await invoke('minimize'); await new Promise(resolve=>setTimeout(resolve,150)); assert.equal(window.isMinimized(),true);
+    window.restore(); await new Promise(resolve=>setTimeout(resolve,150)); await invoke('hide'); await new Promise(resolve=>setTimeout(resolve,150)); assert.equal(window.isVisible(),false); window.show();
+    console.log('PASS: IPC thu nhỏ và đóng về tray không hủy cửa sổ');
     const store = new SecureStore(directory,safeStorage);
     const profile = {access_token:'SMOKE-FAKE-ACCESS',scopes:[]};
     await store.save(profile); assert.deepEqual(await store.read(),profile);
@@ -63,7 +67,7 @@ if (second) {
     console.log(JSON.stringify(result));
     clearTimeout(timeout);
     await invoke('quit');
-  } catch (error) { console.error(error.message); clearTimeout(timeout); app.exit(1); }
+  } catch (error) { console.error(error.stack || error.message); clearTimeout(timeout); app.exit(1); }
 }
 
 }

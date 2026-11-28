@@ -15,6 +15,10 @@ Inkport là ứng dụng Windows/macOS có cửa sổ thiết lập riêng và b
 
 Nếu trước đây đã Load unpacked từ `dist/inkport-extension`, hãy giữ đúng thư mục tuyệt đối đó. Lệnh đóng gói làm mới thư mục sinh tự động này từ cùng allowlist với ZIP. Trong Chrome bấm **Reload** trên extension đã cài, rồi ghép lại với ứng dụng Inkport. Giữ đường dẫn cũ giúp giữ ID extension và prompt trong Chrome. Load unpacked từ một đường dẫn khác (kể cả `apps/extension`) có thể tạo ID/storage mới, khiến prompt cũ không xuất hiện; không gỡ extension cũ trước khi bảo toàn prompt.
 
+## Giao diện trang chủ
+
+Trang chủ hiển thị tiến độ kết nối ChatGPT và ghép extension từ trạng thái thực tế. **Mở extension** hiển thị hướng dẫn mở InkPort trên trang truyện trong Chrome. Bấm **Ghép extension / Quản lý extension** để tạo mã hoặc hủy ghép; **Đổi tài khoản** mở lại màn hình đăng nhập. Công tắc khởi động cùng máy phản ánh cài đặt hệ điều hành. Nút **−** thu nhỏ cửa sổ; **×** đóng về tray, **Thoát** mới dừng app.
+
 ## Chạy nền và phiên
 
 Đóng cửa sổ giữ Inkport chạy nền; mở lại bằng biểu tượng Inkport trên thanh menu/tray. **Thoát Inkport** hủy công việc đang chạy và đóng cổng, giữ phiên mã hóa và khóa đã ghép. Mở lại app hoặc khởi động lại máy vẫn dùng cùng khóa; chỉ **Hủy ghép** mới thu hồi khóa. Khởi động cùng máy mặc định tắt; chỉ thay cài đặt OS khi bạn chọn ô tương ứng. Mở lần hai dùng process đang chạy.

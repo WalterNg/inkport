@@ -72,9 +72,11 @@ else {
       },
       unpair: protect(async () => { await requireBackend().extension.unpair(); return { unpaired: true }; }),
       startup: async enabled => { platform.setStartup(app, enabled); startup = platform.loginSettings(app); return { enabled: startup }; },
+      minimize: async () => { window.minimize(); },
+      hide: async () => { window.hide(); },
       quit: async () => { setImmediate(() => app.quit()); return { quitting: true }; },
     });
-    window = new BrowserWindow({ width: 620, height: 760, minWidth: 480, minHeight: 650, title: 'InkPort', icon: join(here, '../../assets/icon-macos.png'), show: false,
+    window = new BrowserWindow({ width: 1120, height: 850, minWidth: 520, minHeight: 650, frame: false, backgroundColor: '#faf7f1', title: 'InkPort', icon: join(here, '../../assets/icon-macos.png'), show: false,
       webPreferences: { preload: join(here, '../preload/index.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } });
     if (process.platform === 'darwin') app.dock?.setIcon(join(here, '../../assets/icon-macos.png'));
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));

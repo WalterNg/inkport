@@ -5,5 +5,5 @@ const invoke = (method, value) => ipcRenderer.invoke('inkport:command', method, 
 contextBridge.exposeInMainWorld('inkport', Object.freeze({
   status: () => invoke('status'), connect: () => invoke('connect'), pair: () => invoke('pair'),
   logout: () => invoke('logout'), unpair: () => invoke('unpair'), startup: enabled => invoke('startup', enabled),
-  resetSession: () => invoke('resetSession'), retry: () => invoke('retry'), quit: () => invoke('quit'),
+  resetSession: () => invoke('resetSession'), retry: () => invoke('retry'), minimize: () => invoke('minimize'), hide: () => invoke('hide'), quit: () => invoke('quit'),
 }));

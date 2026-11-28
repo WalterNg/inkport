@@ -9,8 +9,8 @@ import { platform as windows } from '../src/main/platform/windows.mjs';
 test('IPC chỉ nhận frame chính đúng URL; chặn lệnh và tham số ngoài allowlist', () => {
   const url='file:///app/index.html', frame={url}, contents={mainFrame:frame}, window={isDestroyed:()=>false,webContents:contents};
   const event={sender:contents,senderFrame:frame};
-  validateCommand(event,window,url,'status'); validateCommand(event,window,url,'startup',true);
-  for(const args of [[{...event,sender:{}},'status'],[{...event,senderFrame:{url}},'status'],[event,'tokens'],[event,'status',{}],[event,'startup','true'],[event,'connect','https://attacker.invalid']]) assert.throws(()=>validateCommand(args[0],window,url,args[1],args[2]));
+  validateCommand(event,window,url,'status'); validateCommand(event,window,url,'minimize'); validateCommand(event,window,url,'hide'); validateCommand(event,window,url,'startup',true);
+  for(const args of [[{...event,sender:{}},'status'],[{...event,senderFrame:{url}},'status'],[event,'minimize',true],[event,'hide','https://attacker.invalid'],[event,'tokens'],[event,'status',{}],[event,'startup','true'],[event,'connect','https://attacker.invalid']]) assert.throws(()=>validateCommand(args[0],window,url,args[1],args[2]));
   frame.url='https://attacker.invalid'; assert.throws(()=>validateCommand(event,window,url,'connect'));
 });
 test('IPC không trả lỗi nội bộ có credential', async () => {

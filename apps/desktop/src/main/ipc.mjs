@@ -1,5 +1,5 @@
 export const channel = 'inkport:command';
-const commands = new Set(['status', 'connect', 'pair', 'logout', 'unpair', 'startup', 'retry', 'resetSession', 'quit']);
+const commands = new Set(['status', 'connect', 'pair', 'logout', 'unpair', 'startup', 'retry', 'resetSession', 'quit', 'minimize', 'hide']);
 export function validateCommand(event, window, rendererURL, method, value) {
   if (!window || window.isDestroyed() || event.sender !== window.webContents ||
       event.senderFrame !== window.webContents.mainFrame || event.senderFrame.url !== rendererURL)

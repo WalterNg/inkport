@@ -5,6 +5,7 @@ export const desktopFiles = [
   'src/main/platform/macos.mjs', 'src/main/platform/windows.mjs', 'src/preload/index.cjs',
   'src/renderer/index.html', 'src/renderer/style.css', 'src/renderer/app.js',
   ...brandingFiles,
+  'assets/plum-branch.svg', 'assets/mountain-banner.svg',
   'assets/icon-macos.png', 'assets/icon-windows.ico', 'assets/trayTemplate.png', 'assets/trayTemplate@2x.png', 'assets/tray-windows.png',
 ];
 export const extensionFiles = [

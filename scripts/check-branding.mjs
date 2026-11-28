@@ -68,7 +68,7 @@ try {
     await desktop.loadFile(join(root,'apps/desktop/src/renderer/index.html'));
     const desktopFonts = await checkFonts(desktop); assert.equal(desktopFonts.length,4); assert.ok(desktopFonts.every(face=>face.status==='loaded'));
     assert.equal(await desktop.webContents.executeJavaScript(`(async()=>{const image=document.querySelector('.mark');await image.decode();return image.naturalWidth;})()`),1024);
-    assert.match(await desktop.webContents.executeJavaScript(`getComputedStyle(document.querySelector('h1')).fontFamily`),/Zhi Mang Xing/);
+    assert.match(await desktop.webContents.executeJavaScript(`getComputedStyle(document.querySelector('.brand-wordmark')).fontFamily`),/Zhi Mang Xing/);
     await writeFile(join(output,'desktop.png'),(await desktop.webContents.capturePage()).toPNG());
   } finally {desktop.destroy();}
   assert.deepEqual(errors,[]);
