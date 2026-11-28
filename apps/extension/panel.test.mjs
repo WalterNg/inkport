@@ -29,7 +29,7 @@ test('panel detects without translating and sends exact reviewed source/prompt/m
 test('manual markers reject inverted endpoints and preview matches accepted new range', () => {
   const s = setup(); const paragraphs = s.doc.querySelectorAll('#chapter p:not([hidden])');
   s.region.command('start'); paragraphs[2].click(); assert.equal(s.$('source').value.includes('那天清晨'), false);
-  s.region.command('end'); paragraphs[0].click(); assert.match(s.$('notice').textContent, /sau mốc đầu/);
+  s.region.command('end'); paragraphs[0].click(); assert.match(s.$('region-notice').textContent, /sau mốc đầu/);
   paragraphs[3].click(); assert.ok(s.$('source').value.startsWith('老人把')); s.mounted.close();
 });
 test('cancel followed by done unlocks controls while never claiming completion', () => {
@@ -39,8 +39,8 @@ test('cancel followed by done unlocks controls while never claiming completion',
 test('DOM change blocks stale translation and close removes highlights/markers', async () => {
   const s = setup(); s.doc.querySelector('#chapter p').textContent += ' đổi DOM';
   await new Promise(resolve => setTimeout(resolve, 10));
-  assert.equal(s.$('translate').disabled, true); assert.match(s.$('notice').textContent, /Nhận diện lại/);
-  s.region.command('detect'); assert.equal(s.$('translate').disabled, false); s.mounted.close();
+  assert.equal(s.$('translate').disabled, true); assert.match(s.$('region-notice').textContent, /đang cập nhật/);
+  await new Promise(resolve => setTimeout(resolve, 350)); assert.equal(s.$('translate').disabled, false); s.mounted.close();
   assert.equal(s.doc.querySelectorAll('[data-inkport]').length, 0);
 });
 
@@ -397,4 +397,142 @@ test('Chờ kho prompt trước khi dịch/lưu, lỗi tải hiện trong Cài �
   assert.equal(s.$('template-create').disabled, false);
   s.$('translation-tab').click(); s.$('translate').click();
   assert.equal(s.messages.find(message => message.type === 'translate').input.instructions, 'Bản đã sửa');
+});
+
+test('DOM như Google Dịch tự cập nhật nguồn mới, giữ nháp/prompt/model và không tự gửi dịch', async t => {
+  const s = setup(); t.after(() => s.mounted.close());
+  selectPrompt(s, 'Mẫu riêng', 'Giữ xuống dòng');
+  s.receive({ type: 'models', models: [{ slug: 'default', name: 'Mặc định' }, { slug: 'chosen', name: 'Đã chọn' }] });
+  s.$('model').value = 'chosen'; s.$('output').value = 'Bản dịch đang sửa';
+  const paragraph = s.doc.querySelector('#chapter p');
+  const original = paragraph.textContent;
+  const hidden = s.doc.createElement('span'); hidden.style.display = 'none'; hidden.textContent = original;
+  const translated = s.doc.createElement('font'); translated.textContent = 'Nội dung Google Dịch mới. '.repeat(20);
+  paragraph.replaceChildren(hidden, translated);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(s.$('translate').disabled, true);
+  assert.equal(s.$('source').value, '');
+  // Kết nối lại không làm mất trạng thái cập nhật vùng nguồn.
+  s.$('reload').click(); s.receive({ type: 'status', enabled: true });
+  s.receive({ type: 'models', models: [{ slug: 'default', name: 'Mặc định' }, { slug: 'chosen', name: 'Đã chọn' }] });
+  assert.match(s.$('region-notice').textContent, /đang cập nhật/);
+  await new Promise(resolve => setTimeout(resolve, 350));
+  assert.ok(s.$('source').value.includes(translated.textContent.trim()));
+  assert.ok(!s.$('source').value.includes(original));
+  assert.equal(s.$('translate').disabled, false);
+  assert.equal(s.doc.querySelectorAll('[data-boundary]').length, 2);
+  assert.equal(s.$('output').value, 'Bản dịch đang sửa');
+  assert.equal(s.$('saved').value, 'Mẫu riêng'); assert.equal(s.$('model').value, 'chosen');
+  assert.equal(s.messages.some(message => message.type === 'translate'), false);
+  assert.equal(s.$('detect'), null); assert.equal(s.$('selection'), null);
+  s.$('translate').click();
+  assert.equal(s.messages.find(message => message.type === 'translate').input.text, s.$('source').value);
+});
+
+test('Trang đổi liên tiếp chỉ lấy nguồn sau nhịp cuối; nội dung tải muộn vẫn tự khôi phục', async t => {
+  const s = setup(); t.after(() => s.mounted.close());
+  const chapter = s.doc.querySelector('#chapter'); chapter.innerHTML = '<p>Đang tải…</p>';
+  await new Promise(resolve => setTimeout(resolve, 350));
+  assert.equal(s.$('translate').disabled, true);
+  assert.match(s.$('region-notice').textContent, /Chưa nhận diện/);
+  chapter.querySelector('p').textContent = 'Bản tạm đủ dài. '.repeat(30);
+  await new Promise(resolve => setTimeout(resolve, 180));
+  chapter.querySelector('p').textContent = 'Nội dung cuối cùng. '.repeat(30);
+  await new Promise(resolve => setTimeout(resolve, 180));
+  assert.equal(s.$('source').value, ''); assert.equal(s.$('translate').disabled, true);
+  await new Promise(resolve => setTimeout(resolve, 180));
+  assert.equal(s.$('source').value, chapter.textContent.trim());
+  assert.equal(s.$('translate').disabled, false);
+  assert.equal(s.messages.some(message => message.type === 'translate'), false);
+});
+
+test('Đổi nguồn khi streaming hủy lượt cũ, bỏ delta muộn rồi tự khôi phục cho lần bấm tiếp', async t => {
+  const s = setup(); t.after(() => s.mounted.close()); s.$('translate').click();
+  const id = s.messages.find(message => message.type === 'translate').requestId;
+  s.receive({ type: 'delta', requestId: id, text: 'Phần đã dịch' });
+  s.doc.querySelector('#chapter p').textContent = 'Nguồn thay đổi. '.repeat(30);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.ok(s.messages.some(message => message.type === 'cancel'));
+  s.receive({ type: 'delta', requestId: id, text: 'Phần cũ tới muộn' });
+  s.receive({ type: 'done', requestId: id });
+  assert.equal(s.$('translate').disabled, true);
+  assert.match(s.$('region-notice').textContent, /đang cập nhật/);
+  await new Promise(resolve => setTimeout(resolve, 350));
+  assert.equal(s.$('output').value, 'Phần đã dịch');
+  assert.equal(s.$('translate').disabled, false);
+  assert.equal(s.messages.filter(message => message.type === 'translate').length, 1);
+  assert.match(s.$('translation-progress-label').textContent, /chưa hoàn tất/);
+});
+
+test('Đóng bảng lúc chờ cập nhật hủy timer và không tạo lại highlight', async () => {
+  const s = setup(); s.doc.querySelector('#chapter p').textContent += ' Nguồn mới';
+  await new Promise(resolve => setTimeout(resolve, 10));
+  s.mounted.close();
+  await new Promise(resolve => setTimeout(resolve, 1100));
+  assert.equal(s.doc.querySelectorAll('[data-inkport]').length, 0);
+});
+
+
+test('Bình luận ngoài chương đổi liên tục không khiến cập nhật chờ vô hạn', async t => {
+  const s = setup(); t.after(() => s.mounted.close());
+  const counter = s.doc.createElement('aside'); s.doc.body.append(counter);
+  s.doc.querySelector('#chapter p').textContent = 'Nguồn mới sau Google Dịch. '.repeat(30);
+  let count = 0; const timer = setInterval(() => { counter.textContent = String(++count); }, 50);
+  t.after(() => clearInterval(timer));
+  await new Promise(resolve => setTimeout(resolve, 1200));
+  assert.ok(s.$('source').value.includes('Nguồn mới sau Google Dịch.'));
+  assert.equal(s.$('translate').disabled, false);
+});
+
+test('Tự nhận diện lấy thêm đoạn mới ở hai rìa chương', async t => {
+  const s = setup(); t.after(() => s.mounted.close()); const chapter = s.doc.querySelector('#chapter');
+  const first = s.doc.createElement('p'); first.textContent = 'Đoạn mở đầu mới. '.repeat(20);
+  const last = s.doc.createElement('p'); last.textContent = 'Đoạn kết mới. '.repeat(20);
+  chapter.prepend(first); chapter.append(last);
+  await new Promise(resolve => setTimeout(resolve, 350));
+  assert.ok(s.$('source').value.startsWith(first.textContent.trim()));
+  assert.ok(s.$('source').value.endsWith(last.textContent.trim()));
+});
+
+test('Thay body và đổi trạng thái hiển thị từ html vẫn tự khôi phục', async t => {
+  const s = setup(); t.after(() => s.mounted.close());
+  const body = s.doc.createElement('body'); body.innerHTML = '<article><p>' + 'Chương trong body mới. '.repeat(30) + '</p></article>';
+  s.doc.body.replaceWith(body);
+  await new Promise(resolve => setTimeout(resolve, 350));
+  assert.equal(s.$('source').value, body.textContent.trim());
+  s.doc.documentElement.style.visibility = 'hidden';
+  await new Promise(resolve => setTimeout(resolve, 350));
+  assert.equal(s.$('translate').disabled, true);
+  s.doc.documentElement.style.visibility = '';
+  await new Promise(resolve => setTimeout(resolve, 350));
+  assert.equal(s.$('source').value, body.textContent.trim());
+  assert.equal(s.$('translate').disabled, false);
+});
+
+
+test('Chèn đoạn ngoài vùng đã chỉnh tay không tự mở rộng lựa chọn', async t => {
+  const s = setup(); t.after(() => s.mounted.close());
+  const node = s.doc.querySelector('#chapter p').firstChild;
+  const range = s.doc.createRange(); range.setStart(node, 2); range.setEnd(node, 30);
+  const selection = s.window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
+  s.region.command('selection'); const reviewed = s.$('source').value;
+  const added = s.doc.createElement('p'); added.textContent = 'Đoạn mới ngoài vùng chọn. '.repeat(20);
+  s.doc.querySelector('#chapter').append(added);
+  await new Promise(resolve => setTimeout(resolve, 350));
+  assert.equal(s.$('source').value, reviewed);
+  assert.equal(s.$('translate').disabled, false);
+});
+
+
+test('Chương div/BR không bị hủy dịch vì widget cùng cấp đổi node chữ', async t => {
+  const s = setup(); t.after(() => s.mounted.close());
+  s.doc.body.innerHTML = '<div id="chapter">' + 'Nội dung truyện thứ nhất. '.repeat(20) + '<br>' + 'Đoạn truyện thứ hai. '.repeat(20) + '</div><div id="counter">1</div>';
+  await new Promise(resolve => setTimeout(resolve, 350));
+  const source = s.$('source').value; s.$('translate').click();
+  const cancelCount = s.messages.filter(message => message.type === 'cancel').length;
+  s.doc.querySelector('#counter').textContent = '2';
+  await new Promise(resolve => setTimeout(resolve, 350));
+  assert.equal(s.$('source').value, source);
+  assert.equal(s.messages.filter(message => message.type === 'cancel').length, cancelCount);
+  assert.equal(s.$('cancel').disabled, false);
 });

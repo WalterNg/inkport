@@ -96,9 +96,9 @@ test('Kéo một mốc giữ nguyên điểm cắt của mốc còn lại trong 
   }
 });
 test('Lệnh chọn mốc ngắt kéo khôi phục cả preview và vị trí highlight', t => {
-  const s=setup(t),original=s.state().text;const mark=s.handle('start');
+  const s=setup(t),original=s.state().text;let mark=s.handle('start');
   let y=10;s.w.Range.prototype.getBoundingClientRect=()=>({left:30,top:y,right:100,bottom:y+10});
-  s.region.command('detect');const before=mark.style.top;
+  s.region.command('detect');mark=s.handle('start');const before=mark.style.top;
   s.pointer(mark,'pointerdown');y=200;s.target(s.paragraphs[2]);s.pointer(s.w.document,'pointermove');s.frame();assert.equal(mark.style.top,'200px');
   y=10;s.region.command('start');assert.equal(s.state().text,original);assert.equal(mark.style.top,before);assert.equal(s.frames.size,0);
 });

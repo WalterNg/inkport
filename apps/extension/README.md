@@ -16,13 +16,13 @@ Bảng nổi tiếng Việt nhận diện nội dung chương, tô vùng và m�
 - Ở trang **Dịch chương**, chọn prompt và model rồi bấm **Dịch**. Hover hoặc focus vào dropdown prompt để xem tên in đậm và nội dung mẫu. Bấm **Xem thêm prompt ->** để mở **Cài đặt**, đặt tên và nội dung rồi **Tạo prompt mẫu**; mẫu đã tạo có thể cập nhật và được giữ khi mở lại extension. Prompt từ bản trước vẫn dùng được.
 - Thanh tiến trình chạy trong lúc chờ/nhận bản dịch, đầy khi hoàn tất và dừng khi hủy/lỗi. Luồng không cung cấp tổng độ dài nên không hiển thị phần trăm ước đoán. Dưới bản dịch có số ký tự, cập nhật khi streaming hoặc sửa tay.
 - Bản gốc và bản dịch chỉ có ô văn bản; nút copy dạng icon nằm trong góc phải ô, hiện khi hover hoặc focus (luôn hiện trên thiết bị cảm ứng). Bản dịch nhận streaming, có thể sửa và sao chép. **Hủy** giữ phần đã nhận và báo chưa hoàn tất.
-- Nội dung trang đổi khiến vùng cũ hết hiệu lực: nhận diện lại trước khi dịch. Tự nhận diện chỉ là gợi ý; không đảm bảo đúng mọi website. Giới hạn thử nghiệm là 30.000 ký tự/lượt.
+- Nội dung trang đổi (kể cả khi dùng Google Dịch): Inkport vô hiệu vùng cũ rồi tự đọc lại sau khi trang ngừng thay đổi một nhịp. Kiểm tra bản gốc và vùng vàng mới trước khi bấm **Dịch**; không có nút nhận diện lại và không tự gửi dịch. Nếu đang dịch, lượt cũ bị hủy và giữ phần bản dịch đã nhận. Prompt, model và bản dịch đang sửa được giữ nguyên. Tự nhận diện chỉ là gợi ý; không đảm bảo đúng mọi website. Giới hạn thử nghiệm là 30.000 ký tự/lượt.
 - Lỗi backend/ghép/phiên/hạn mức giữ nguyên ô gốc, prompt và bản dịch trong bảng hiện tại. Chạy backend, ghép lại hoặc kết nối lại ChatGPT theo lỗi rồi thử lại thủ công. Không tự retry hay mua credit. Đóng bảng hoặc tab hủy yêu cầu đang chạy; **đóng bảng không lưu bản dịch**, hãy sao chép bản cần giữ trước khi đóng.
 - Thu gọn bằng **−**, đóng bằng **×** hoặc bấm lại biểu tượng extension. Đóng sẽ gỡ toàn bộ highlight và mốc; không thay văn bản trang.
 
 ## Fixture và kiểm thử
 
-Dành cho phát triển: chạy `node packages/backend/server.mjs` rồi mở `http://127.0.0.1:1455/demo/chapter`. Companion không phục vụ fixture hoặc web admin; dừng companion trước khi dùng backend phát triển trên cùng cổng. Đây là **trang kiểm thử**, không phải extension đã cài. Fixture dùng cùng detector/panel; adapter mặc định mô phỏng streaming không gửi mạng. Có chế độ lỗi hạn mức, chậm để thử Hủy, đổi DOM để thử chặn vùng cũ. Chế độ ChatGPT thật chỉ gửi văn bản tự viết sau khi bấm Dịch; hãy mở trang chủ backend trước để có phiên cookie.
+Dành cho phát triển: chạy `node packages/backend/server.mjs` rồi mở `http://127.0.0.1:1455/demo/chapter`. Companion không phục vụ fixture hoặc web admin; dừng companion trước khi dùng backend phát triển trên cùng cổng. Đây là **trang kiểm thử**, không phải extension đã cài. Fixture dùng cùng detector/panel; adapter mặc định mô phỏng streaming không gửi mạng. Có chế độ lỗi hạn mức, chậm để thử Hủy, đổi DOM để thử chặn vùng cũ và tự cập nhật. Chế độ ChatGPT thật chỉ gửi văn bản tự viết sau khi bấm Dịch; hãy mở trang chủ backend trước để có phiên cookie.
 
 ```sh
 npm ci
@@ -41,6 +41,6 @@ Runtime extension cần Chrome 124 trở lên và không cần build/dependency.
 Kiểm thử tích hợp bổ sung: worker streaming thành công tới panel; lưu hai prompt đồng thời rồi mở lại; lỗi storage không báo lưu giả; giữ draft khi retry lỗi sớm; loại click tổng hợp ở UI production.
 
 
-Bản 0.1.2 sửa kéo mốc trên Qidian: bỏ UI `review` trong container nội dung Qidian đã nhận diện khỏi nguồn, và xác minh theo văn bản hợp lệ của các đoạn đã chọn. Thay bộ đếm bình luận hoặc UI bị loại không vô hiệu vùng; sửa/chèn/xóa/ẩn/đảo văn bản hoặc thay DOM nguồn vẫn cần nhận diện lại. Fixture có ô **Bình luận động như Qidian** để thử cùng lúc kéo và thay bộ đếm, không dùng nội dung chương Qidian thật.
+Bản 0.1.2 sửa kéo mốc trên Qidian: bỏ UI `review` trong container nội dung Qidian đã nhận diện khỏi nguồn, và xác minh theo văn bản hợp lệ của các đoạn đã chọn. Thay bộ đếm bình luận hoặc UI bị loại không vô hiệu vùng; sửa/chèn/xóa/ẩn/đảo văn bản hoặc thay DOM nguồn sẽ làm vùng nguồn tự cập nhật. Fixture có ô **Bình luận động như Qidian** để thử cùng lúc kéo và thay bộ đếm, không dùng nội dung chương Qidian thật.
 
 Bản 0.1.3 cho kéo/bấm hai mốc theo từ ở giữa câu, giữ điểm cắt còn lại, và lọc điều hướng/quảng bá cuối chương kể cả khi chung div/BR hoặc chia qua thẻ inline.

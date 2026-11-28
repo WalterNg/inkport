@@ -2,10 +2,10 @@
   if (globalThis.InkportRegion) return;
   globalThis.InkportRegion = function createRegion({ trusted = false, production = false } = {}) {
     const D = globalThis.InkportDetector;
-    let all = [], start = -1, end = -1, current = null, choosing = null, listener = () => {}, marks = [], closed = false, drag = null, scrollFrame = null, pendingStart = null;
+    let all = [], start = -1, end = -1, current = null, choosing = null, listener = () => {}, marks = [], closed = false, drag = null, scrollFrame = null, pendingStart = null, refreshTimer = null, refreshDeadline = null, autoScope = null;
     const handles = {};
     const highlightName = production ? 'inkport-region' : 'inkport-' + Math.random().toString(36).slice(2);
-    const state = () => ({ text: current?.text || '', count: current?.blocks.length || 0, valid: !drag && Boolean(current?.valid()) });
+    const state = () => ({ text: current?.text || '', count: current?.blocks.length || 0, valid: !drag && Boolean(current?.valid()) && scopeValid() });
     const emit = (message, error = false) => listener({ type: 'region', ...state(), ...(message ? { message, error } : {}) });
     function clear(removeHandles = true) {
       globalThis.CSS?.highlights?.delete(highlightName);
@@ -116,6 +116,7 @@
       try { next = D.fromSelection({ rangeCount: 1, isCollapsed: range.collapsed, getRangeAt: () => range }); }
       catch (error) { emit(error.message, true); return false; }
       if (kind === 'start') start = index; else end = index;
+      autoScope = null;
       update(next, drag ? 'Đang chỉnh vùng chọn; thả để xác nhận.' : 'Đã cập nhật vùng chọn.');
       return true;
     }
@@ -129,7 +130,7 @@
         scroller = scroller.parentElement;
       }
       if (!scroller || scroller === document.body || scroller === document.documentElement) scroller = null;
-      drag = { kind, label, pointerId: event.pointerId, start, end, current, scroller, dirty: false, x: event.clientX, y: event.clientY };
+      drag = { kind, label, pointerId: event.pointerId, start, end, current, autoScope, scroller, dirty: false, x: event.clientX, y: event.clientY };
       try { label.setPointerCapture(event.pointerId); } catch {}
       label.style.cursor = 'grabbing'; emit('Kéo tới từ muốn lấy, thả để xác nhận. Esc để hủy.');
       scrollFrame = requestAnimationFrame(autoScroll);
@@ -163,7 +164,7 @@
       cancelAnimationFrame(scrollFrame); scrollFrame = null;
       try { previous.label.releasePointerCapture(previous.pointerId); } catch {}
       previous.label.style.cursor = 'grab';
-      if (restore) { start = previous.start; end = previous.end; current = previous.current; }
+      if (restore) { start = previous.start; end = previous.end; current = previous.current; autoScope = previous.autoScope; }
       if (restore || !silent) paint();
       if (!silent) { emit(restore ? 'Đã hủy kéo; giữ vùng chọn trước đó.' : 'Đã cập nhật vùng chọn.'); }
     }
@@ -190,10 +191,28 @@
       marker('start', firstRange.getBoundingClientRect()); const last = lastRange.getBoundingClientRect(); marker('end', { left: last.left, top: last.bottom });
     }
     function update(next, message) { current = next; paint(); emit(message); }
+    function cancelRefresh() {
+      clearTimeout(refreshTimer); clearTimeout(refreshDeadline);
+      refreshTimer = refreshDeadline = null;
+    }
+    function scopeValid() {
+      if (!autoScope) return true;
+      if (!autoScope.root.isConnected) return false;
+      const nodes = D.blocks(autoScope.root).flatMap(block => block.nodes);
+      return nodes.length === autoScope.nodes.length && nodes.every((node, index) => node === autoScope.nodes[index]);
+    }
+    function reset() {
+      stopDrag(false, true); current = null; all = []; start = end = -1;
+      choosing = null; pendingStart = null; autoScope = null; clear();
+    }
     function detect() {
-      stopDrag(true, true); choosing = null; pendingStart = null; const result = D.detect(); all = D.blocks();
-      if (!result.confident) { current = null; clear(); start = end = -1; emit('Không chắc đây là một chương. Hãy bôi đen nội dung hoặc chọn mốc đầu và cuối bằng cách bấm đoạn trên trang.', true); return; }
+      cancelRefresh(); reset(); const result = D.detect(); all = D.blocks();
+      if (!result.confident) { emit('Chưa nhận diện được nội dung chương. Inkport sẽ tự cập nhật khi nội dung trang thay đổi.', true); return; }
       start = all.findIndex(b => b.nodes[0] === result.blocks[0].nodes[0]); end = all.findIndex(b => b.nodes[0] === result.blocks.at(-1).nodes[0]);
+      let root = result.blocks[0].element;
+      while (!root.contains(result.blocks.at(-1).element)) root = root.parentElement;
+      if (root.matches('p,blockquote,li,h1,h2,h3,td') && root.parentElement && !root.parentElement.matches('body,html')) root = root.parentElement;
+      autoScope = { root, nodes: D.blocks(root).flatMap(block => block.nodes) };
       update(D.snapshot(all.slice(start, end + 1)), 'Đã nhận diện. Kiểm tra vùng tô vàng và hai mốc trước khi dịch.');
     }
     function choose(event) {
@@ -217,7 +236,7 @@
       if (range.collapsed) { emit('Mốc cuối phải ở sau mốc đầu.', true); return; }
       try {
         const next = D.fromSelection({ rangeCount: 1, isCollapsed: false, getRangeAt: () => range });
-        if (!next.valid()) { emit('DOM đã thay đổi. Hãy nhận diện lại.', true); return; }
+        if (!next.valid()) { emit('Nội dung trang đang thay đổi. Chờ vùng gốc tự cập nhật.', true); return; }
         end = index; choosing = null; pendingStart = null; update(next, 'Đã cập nhật vùng chọn.');
       } catch (error) { emit(error.message, true); }
     }
@@ -226,11 +245,23 @@
     document.addEventListener('pointerup', endDrag, true);
     document.addEventListener('pointercancel', endDrag, true);
     document.addEventListener('keydown', keyDrag, true);
+    function ownMutation(record) {
+      const element = record.target.nodeType === 1 ? record.target : record.target.parentElement;
+      if (element?.closest('[data-inkport]')) return true;
+      return record.type === 'childList' && [...record.addedNodes, ...record.removedNodes].every(node => node.nodeType === 1 && node.matches('[data-inkport]'));
+    }
     const observer = new MutationObserver(records => {
-      if (!current || current.valid() || records.every(record => record.target.closest?.('[data-inkport]'))) return;
-      stopDrag(false, true); current = null; all = []; start = end = -1; choosing = null; clear(); emit('Nội dung trang đã thay đổi; vùng cũ không còn hợp lệ. Bấm Nhận diện lại trước khi dịch.', true);
+      if (closed || records.every(ownMutation) || (current?.valid() && scopeValid())) return;
+      // Vô hiệu ngay, nhưng đợi trang dịch/render xong một nhịp mới lấy snapshot mới.
+      clearTimeout(refreshTimer);
+      if (current) {
+        reset(); emit('Nội dung trang đang thay đổi. Inkport đang cập nhật vùng gốc…', true);
+      }
+      refreshTimer = setTimeout(detect, 300);
+      // Bình luận/quảng cáo liên tục không được khiến việc cập nhật chờ vô hạn.
+      if (refreshDeadline === null) refreshDeadline = setTimeout(detect, 1000);
     });
-    observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style','class','hidden','aria-hidden','open'] });
+    observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style','class','hidden','aria-hidden','open'] });
     window.addEventListener('scroll', paint, true); window.addEventListener('resize', paint);
     return {
       onChange(fn) { listener = fn; }, state,
@@ -239,9 +270,9 @@
         stopDrag(true, true);
         if (command === 'detect') detect();
         if (command === 'start' || command === 'end') { if (!all.length) all = D.blocks(); choosing = command; emit(`Bấm vào từ để đặt mốc ${command === 'start' ? 'đầu' : 'cuối'}.`); }
-        if (command === 'selection') try { const next = D.fromSelection(window.getSelection()); all = D.blocks(); start = all.findIndex(b => b.nodes[0] === next.blocks[0].nodes[0]); end = all.findIndex(b => b.nodes[0] === next.blocks.at(-1).nodes[0]); update(next, 'Đã lấy đúng phần văn bản bôi đen.'); } catch (error) { emit(error.message, true); }
+        if (command === 'selection') try { const next = D.fromSelection(window.getSelection()); cancelRefresh(); reset(); all = D.blocks(); start = all.findIndex(b => b.nodes[0] === next.blocks[0].nodes[0]); end = all.findIndex(b => b.nodes[0] === next.blocks.at(-1).nodes[0]); update(next, 'Đã lấy đúng phần văn bản bôi đen.'); } catch (error) { emit(error.message, true); }
       },
-      close() { if (closed) return; closed = true; stopDrag(false, true); observer.disconnect(); document.removeEventListener('pointermove', moveDrag, true); document.removeEventListener('pointerup', endDrag, true); document.removeEventListener('pointercancel', endDrag, true); document.removeEventListener('keydown', keyDrag, true); document.removeEventListener('click', choose, true); window.removeEventListener('scroll', paint, true); window.removeEventListener('resize', paint); clear(); }
+      close() { if (closed) return; closed = true; cancelRefresh(); reset(); observer.disconnect(); document.removeEventListener('pointermove', moveDrag, true); document.removeEventListener('pointerup', endDrag, true); document.removeEventListener('pointercancel', endDrag, true); document.removeEventListener('keydown', keyDrag, true); document.removeEventListener('click', choose, true); window.removeEventListener('scroll', paint, true); window.removeEventListener('resize', paint); }
     };
   };
 })();

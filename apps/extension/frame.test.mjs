@@ -5,7 +5,7 @@ import { Window } from 'happy-dom';
 import { workerHarness, tick } from './worker-harness.mjs';
 const source = {};
 for (const name of ['detector.js','region.js','content.js','panel.js','frame.js','fixtures/chapter.html']) source[name] = await readFile(new URL(name, import.meta.url),'utf8');
-async function until(check) { for(let i=0;i<60;i++){if(check())return;await tick();} assert.ok(check(),'Frame không đạt trạng thái mong đợi'); }
+async function until(check) { for(let i=0;i<60;i++){if(check())return;await new Promise(resolve=>setTimeout(resolve,10));} assert.ok(check(),'Frame không đạt trạng thái mong đợi'); }
 function runtime(h, sender) {
   return { getURL: h.chrome.runtime.getURL, connect({name}) {
     let receive=()=>{};
@@ -44,7 +44,15 @@ test('production frame handshake validates actual page region and returns transl
   ui.eval(source['panel.js']);ui.eval(source['frame.js']);
   const $=id=>ui.document.querySelector('[data-inkport="panel"]').shadowRoot.getElementById(id);
   await until(()=>$('source').value&& !$('translate').disabled);
-  const reviewed=$('source').value;assert.match(reviewed,/林月/);
+  assert.match($('source').value,/林月/);
+  // Thay DOM trang thật rồi chờ region → worker → iframe tự cập nhật.
+  const paragraph=page.document.querySelector('#chapter p');
+  const font=page.document.createElement('font');font.textContent='Nội dung sau Google Dịch. '.repeat(30);paragraph.replaceChildren(font);
+  await until(()=>$('source').value==='');
+  assert.equal($('translate').disabled,true);
+  await until(()=>$('source').value.includes(font.textContent.trim())&&!$('translate').disabled);
+  assert.ok(!h.calls.some(([url])=>url.endsWith('/translate')));
+  const reviewed=$('source').value;
   $('translate').click();await tick();assert.ok(!h.calls.some(([url])=>url.endsWith('/translate')));
   // Gọi handler với event tin cậy mô phỏng; Chrome tạo thuộc tính này cho thao tác thật.
   $('translate').onclick({isTrusted:true});await until(()=>$('notice').textContent.includes('hoàn chỉnh'));

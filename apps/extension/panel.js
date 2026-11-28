@@ -46,7 +46,6 @@
     `; shadow.append(style);
     const panel = document.createElement('section'); panel.className = 'panel'; panel.setAttribute('aria-label', 'Inkport'); panel.setAttribute('role', 'dialog');
     const paths = {
-      book: '<path d="M12 5c-3-3-7-3-10-1v15c3-2 7-2 10 1 3-3 7-3 10-1V4c-3-2-7-2-10 1Z"/><path d="M12 5v15"/>',
       translate: '<path d="M3 5h12M9 2v3M5 5c1 6 4 9 9 12M13 5c-1 6-4 9-10 12M14 21l4-11 4 11M16 17h4"/>',
       settings: '<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831 2.34 2.34 0 0 1 2.33-4.033 2.34 2.34 0 0 0 3.32-1.915Z"/><circle cx="12" cy="12" r="3"/>',
       layers: '<path d="m12 3 10 6-10 6L2 9l10-6ZM2 13l10 6 10-6M2 17l10 6 10-6"/>',
@@ -87,8 +86,9 @@
           </section>
           <section class="text-section" aria-labelledby="source-heading">
             <div class="card-heading">${icon('file')}<h2 id="source-heading"><label for="source" style="font:inherit;color:inherit">Bản gốc đã chọn</label></h2></div>
-            <div class="text-editor"><textarea id="source" readonly></textarea><button id="copy-source" class="copy-button" aria-label="Sao chép bản gốc" title="Sao chép bản gốc">${icon('copy')}</button></div>
+            <div class="text-editor"><textarea id="source" readonly aria-describedby="region region-notice"></textarea><button id="copy-source" class="copy-button" aria-label="Sao chép bản gốc" title="Sao chép bản gốc">${icon('copy')}</button></div>
             <div class="source-footer"><p id="region" class="note"></p></div>
+            <div id="region-notice" class="notice" role="status" aria-live="polite"></div>
           </section>
         </section>
         <section id="settings-view" role="tabpanel" aria-labelledby="settings-tab" hidden>
@@ -145,7 +145,7 @@
     function readyNotice() { if (checking && connected && modelsReady && !connectionError && !busy) { checking = false; notice('Sẵn sàng. Kiểm tra vùng gốc rồi bấm Dịch.'); } }
     function regionEvent(event) {
       regionState = event; $('source').value = event.text || ''; $('region').textContent = `${(event.text || '').length} ký tự`;
-      if (event.message) notice(event.message, event.error);
+      notice(event.message || '', event.error, 'region-notice');
       if (busy && !event.valid) { canceled = true; progress('canceled'); send('cancel'); }
       controls();
     }
@@ -188,7 +188,7 @@
     $('reload').onclick = reload;
     $('translate').onclick = event => {
       if ((production && !event.isTrusted) || busy || !promptsReady) return;
-      if (!region.state().valid) { regionState.valid = false; controls(); notice('Vùng cũ không hợp lệ. Hãy nhận diện lại.', true); return; }
+      if (!region.state().valid) { regionState.valid = false; controls(); notice('Nội dung trang đang thay đổi. Chờ vùng gốc cập nhật rồi kiểm tra trước khi dịch.', true, 'region-notice'); return; }
       if (!regionState.text.trim() || regionState.text.length > 30000 || !selectedPrompt().text.trim()) { notice('Cần nội dung tối đa 30.000 ký tự và prompt không rỗng.', true); return; }
       canceled = false; firstDelta = true; busy = true; outputCount(); progress('waiting'); controls(); notice('Đang dịch… Bạn có thể bấm Hủy.');
       translationId = String(++request);

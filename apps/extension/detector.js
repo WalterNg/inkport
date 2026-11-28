@@ -64,7 +64,7 @@
           }
           return separator + node.textContent;
         }).join(''));
-        if (text.length >= 1) result.push({ element, nodes: group, text, boilerplate: noise, originals: group.map(node => node.textContent), elementText: element.textContent });
+        if (text.length >= 1) result.push({ element, nodes: group, text, boilerplate: noise, originals: group.map(node => node.textContent) });
       }
     }
     return result.sort((a, b) => a.nodes[0].compareDocumentPosition(b.nodes[0]) & 2 ? 1 : -1);
