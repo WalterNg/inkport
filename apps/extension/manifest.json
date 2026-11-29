@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "InkPort · Dịch chương tại chỗ",
+  "name": "InkPort · Dịch truyện tại chỗ",
   "version": "0.1.4",
   "description": "Nhận diện chương, kiểm tra vùng và dịch bằng kết nối ChatGPT của InkPort.",
   "permissions": [
