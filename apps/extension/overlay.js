@@ -58,9 +58,8 @@
       // Keep the copied typography; remove placement and clipping from the reading overlay.
       for (const key of ['position','left','top','width','min-height','clip-path','z-index']) translated.style.removeProperty(key);
       translated.style.position = 'relative'; translated.style.pointerEvents = 'auto';
-      background(translated, getComputedStyle(entry.segment.element).color);
       // An opaque comparison surface prevents the original page showing through both versions.
-      translated.style.backgroundColor = translated.style.backgroundColor.replace(/,\s*[\d.]+\)$/, ', 1)');
+      background(translated, getComputedStyle(entry.segment.element).color, 1);
       const original = translated.cloneNode(false); original.dataset.inkport = 'compare-original';
       original.style.borderTop = '1px solid currentColor'; original.style.paddingTop = '8px';
       // Reuse the normalized source runs, including context around partial selections.
@@ -111,10 +110,10 @@
       return [bounds.top,bounds.left,bounds.width,bounds.height,range.top,range.left,range.width,range.height].join(',');
     }
     function schedule() { if (!closed && frame === null) frame = requestAnimationFrame(layout); }
-    function background(box, color) {
+    function background(box, color, alpha = opacity) {
       const rgb = color.match(/[\d.]+/g)?.slice(0, 3).map(Number);
       const lightText = rgb?.length === 3 && (rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722) > 160;
-      box.style.backgroundColor = `rgba(${lightText ? '23,33,37' : '248,245,236'},${opacity})`;
+      box.style.backgroundColor = `rgba(${lightText ? '23,33,37' : '248,245,236'},${alpha})`;
     }
     function layout() {
       frame = null; if (closed) return;
@@ -155,6 +154,14 @@
       }
       for (const entry of entries.values()) entry.position = position(entry);
     }
+    function renderRuns(box, segment, runs) {
+      box.replaceChildren();
+      for (const run of [...(segment.prefix || []), ...runs, ...(segment.suffix || [])]) {
+        const span = document.createElement('span'); span.textContent = run.text;
+        span.style.cssText = 'all:unset!important;display:inline!important;visibility:visible!important;opacity:1!important;color:inherit!important;font-family:inherit!important;font-size:inherit!important;line-height:inherit!important;letter-spacing:inherit!important;white-space:inherit!important;';
+        span.style.setProperty('font-weight', run.marks.includes('bold') ? '700' : '400', 'important'); span.style.setProperty('font-style', run.marks.includes('italic') ? 'italic' : 'normal', 'important'); box.append(span);
+      }
+    }
     function add(record) {
       if (closed || entries.has(record.id)) return;
       const segment = segments.find(item => item.id === record.id); if (!segment) return;
@@ -162,11 +169,7 @@
       box.dataset.inkport = 'overlay'; spacer.dataset.inkport = 'spacer';
       box.style.cssText = 'all:initial;position:fixed;z-index:2147483644;box-sizing:border-box;display:block;pointer-events:none;white-space:pre-wrap;overflow-wrap:anywhere;color:#172125;';
       box.style.backgroundColor = `rgba(248,245,236,${opacity})`;
-      for (const run of [...(segment.prefix || []), ...record.runs, ...(segment.suffix || [])]) {
-        const span = document.createElement('span'); span.textContent = run.text;
-        span.style.cssText = 'all:unset!important;display:inline!important;visibility:visible!important;opacity:1!important;color:inherit!important;font-family:inherit!important;font-size:inherit!important;line-height:inherit!important;letter-spacing:inherit!important;white-space:inherit!important;';
-        span.style.setProperty('font-weight', run.marks.includes('bold') ? '700' : '400', 'important'); span.style.setProperty('font-style', run.marks.includes('italic') ? 'italic' : 'normal', 'important'); box.append(span);
-      }
+      renderRuns(box, segment, record.runs);
       spacer.style.cssText = 'display:none!important;width:0!important;vertical-align:top!important;box-sizing:border-box!important;height:0;margin:0!important;padding:0!important;border:0!important;pointer-events:none!important;';
       // A sibling spacer owns the expansion; source text, parents and snapshot identities stay intact.
       const last = (segment.displayRange || segment.range).endContainer;
@@ -176,6 +179,12 @@
       anchor.parentNode.insertBefore(spacer, anchor.nextSibling); document.documentElement.append(box);
       entries.set(record.id, {segment, box, spacer, inline}); observer.observe(segment.element); observer.observe(document.body); schedule();
     }
+    function update(record) {
+      const entry = entries.get(record?.id);
+      if (closed || !entry) return;
+      renderRuns(entry.box, entry.segment, record.runs);
+      endComparison(); schedule();
+    }
     window.addEventListener('scroll', onScroll, true); window.addEventListener('resize', onResize);
     document.addEventListener('pointermove', onPointerMove, true);
     document.addEventListener('pointerout', onPointerOut, true);
@@ -183,7 +192,7 @@
     document.addEventListener('keydown', onKeyDown, true);
     document.addEventListener('visibilitychange', endComparison);
     window.addEventListener('blur', endComparison);
-    return { add, settings(options = {}) { endComparison(); if (typeof options.visible === 'boolean') visible = options.visible; if (Number.isFinite(options.opacity)) opacity = Math.max(.2, Math.min(1, options.opacity)); for (const {box, segment} of entries.values()) background(box, getComputedStyle(segment.element).color); schedule(); },
+    return { add, update, settings(options = {}) { endComparison(); if (typeof options.visible === 'boolean') visible = options.visible; if (Number.isFinite(options.opacity)) opacity = Math.max(.2, Math.min(1, options.opacity)); for (const {box, segment} of entries.values()) background(box, getComputedStyle(segment.element).color); schedule(); },
       close() { if (closed) return; closed = true; endComparison(); observer.disconnect(); mutations.disconnect(); clearInterval(positionTimer); if (frame !== null) cancelAnimationFrame(frame); window.removeEventListener('scroll', onScroll, true); window.removeEventListener('resize', onResize);
         document.removeEventListener('pointermove', onPointerMove, true); document.removeEventListener('pointerout', onPointerOut, true);
         document.removeEventListener('pointerdown', onPointerDown, true); document.removeEventListener('keydown', onKeyDown, true);

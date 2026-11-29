@@ -373,12 +373,21 @@
       if (event.type === 'saved') { const saved = pendingSaves.get(event.requestId); if (saved) { pendingSaves.delete(event.requestId); prompts = { ...prompts, [saved.name]: saved.prompt }; renderPrompts(); if (!overlaySession) $('saved').value = saved.name === defaultPrompt.name ? '' : saved.name; if ($('template-name').value.trim() === saved.name && $('template-body').value === saved.prompt) $('template-list').value = saved.name; updateTooltip(); $('template-create').disabled = false; notice('Đã lưu prompt. Có thể chọn trên trang Dịch.', false, 'template-notice'); } }
       if (event.type === 'overlayStart' && busy && active) { if (overlaySession) { overlaySession.count = event.count || 0; overlaySession.total = event.total || event.count; } overlaySettings(); paragraphProgress(); }
       if (event.type === 'paragraph' && busy && overlaySession && active) {
-        if (firstDelta) { $('output').value = ''; firstDelta = false; }
-        if ($('output').value) $('output').value += '\n\n';
-        $('output').value += event.paragraph.runs.map(run => run.text).join('');
+        if (firstDelta) { $('output').value = ''; overlaySession.texts = new Map(); firstDelta = false; }
+        overlaySession.texts = overlaySession.texts || new Map();
+        overlaySession.texts.set(event.paragraph.id, event.paragraph.runs.map(run => run.text).join(''));
+        $('output').value = [...overlaySession.texts.values()].join('\n\n');
         if (!production) region.overlayEvent?.(event);
         if (overlaySession) { overlaySession.count = event.count; overlaySession.total = event.total; } outputCount(); progress('streaming'); paragraphProgress();
       }
+      if (event.type === 'paragraphUpdate' && busy && overlaySession && active && event.paragraph) {
+        overlaySession.texts = overlaySession.texts || new Map();
+        overlaySession.texts.set(event.paragraph.id, event.paragraph.runs.map(run => run.text).join(''));
+        $('output').value = [...overlaySession.texts.values()].join('\n\n');
+        if (!production) region.overlayEvent?.(event);
+        outputCount();
+      }
+      if (event.type === 'replace' && busy && !canceled && active && !overlaySession) { firstDelta = false; $('output').value = event.text; outputCount(); progress('streaming'); }
       if (event.type === 'delta' && busy && !canceled && active) { if (firstDelta) { $('output').value = ''; firstDelta = false; } $('output').value += event.text; outputCount(); progress('streaming'); }
       if (event.type === 'done' && busy && active) { if (overlaySession && !canceled) overlaySession.completed = true; busy = false; outputCount(); progress(canceled ? 'canceled' : 'completed'); controls(); if (overlaySession) { paragraphProgress(); notice(overlaySession.completed ? 'Đã dịch xong. Đóng và mở lại Inkport để bắt đầu lại.' : 'Đã tạm dừng. Bấm Dịch tiếp để tiếp tục.'); return; } notice(userCanceled ? 'Đã hủy. Bản nháp được giữ.' : canceled ? 'Đã hủy. Giữ bản nháp; bản dịch chưa hoàn tất.' : 'Đã nhận bản dịch hoàn chỉnh. Có thể sửa và sao chép.', userCanceled ? 'warning' : canceled); }
       if (event.type === 'error') {

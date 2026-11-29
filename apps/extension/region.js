@@ -347,6 +347,7 @@
         if (event.type === 'overlayClear') { clearOverlay(); return; }
         if (event.type === 'overlaySettings') { overlay?.settings(event); return; }
         if (event.requestId === overlayRequest && state().valid && event.type === 'paragraph') overlay?.add(event.paragraph);
+        if (event.requestId === overlayRequest && state().valid && event.type === 'paragraphUpdate') overlay?.update?.(event.paragraph);
       },
       command(command) {
         if (closed) return;

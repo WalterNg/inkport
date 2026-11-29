@@ -108,3 +108,11 @@ test('reduced motion uses discrete progress with the same 2500ms dwell', async t
   assert.equal(s.animations[0].options.duration, 2500);
   s.advance(2499); assert.equal(s.card(),null); s.advance(1); assert.ok(s.card()); assert.equal(s.indicator(),null);
 });
+
+test('comparison surface stays warm cream when opacity is 100% (no blue channel corruption)', async t => {
+  const s = await setup(t);
+  s.overlay.settings({ opacity: 1 });
+  s.move(); s.advance(2500);
+  const bg = s.card().querySelector('[data-inkport=compare-translation]').style.backgroundColor;
+  assert.match(bg, /248,\s*245,\s*236/);
+});

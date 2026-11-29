@@ -1,5 +1,6 @@
 import { randomBytes, createHash } from 'node:crypto';
 import { PublicError, equalSecret } from './auth.mjs';
+import { createTranslationHarness } from './harness/index.mjs';
 
 const extensionIdPattern = /^[a-p]{32}$/;
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -35,12 +36,8 @@ export async function serveTranslation(res, connection, input, bridgeSignal) {
     if (connection.busy) throw new PublicError('Một yêu cầu dịch đang chạy.', 409);
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8' });
     res.flushHeaders();
-    const request = input.mode === 'overlay' ? {
-      ...input,
-      instructions: input.instructions + '\n\nTRANSPORT PROTOCOL (takes precedence over plain-text output instructions): Translate every source paragraph in order. Return ONLY newline-delimited JSON, one complete object per line, no code fences: {"id":"p1","runs":[{"text":"translated text","marks":[]}]}. Copy each id and each runs array length and marks EXACTLY from source. Translate each run text, preserve newlines and whitespace-only runs exactly. Do not omit, duplicate, reorder or add paragraphs or runs. Each object must be complete before the next line. Source is the JSON paragraph array in the user message. Never output HTML.',
-      text: JSON.stringify(input.paragraphs)
-    } : input;
-    await connection.translate(request, emit, signal);
+    const harness = createTranslationHarness(input);
+    await harness.run(connection, emit, signal);
   } catch (e) {
     if (!res.headersSent) throw e;
     emit({ type: 'error', message: e instanceof PublicError ? e.message : 'Kết nối bị gián đoạn. Bản dịch có thể chưa đầy đủ.', code: e instanceof PublicError ? e.code : '' });

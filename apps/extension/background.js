@@ -126,7 +126,7 @@ async function translate(record, message) {
     if (input.mode === 'overlay' && record.session && message.resume !== true) throw Error('Phiên dịch đã có. Đóng và mở lại Inkport để bắt đầu lại.');
     const fresh = await validateRegion(record, message.requestId, own.signal, input.mode, message.resume === true);
     if (!fresh.valid || fresh.text !== input.text) throw Object.assign(Error('Vùng gốc đã thay đổi. Hãy nhận diện và kiểm tra lại trước khi dịch.'), {code: 'SESSION_INVALID'});
-    let parser;
+    let parser, overlayRemaining = null;
     if (input.mode === 'overlay') {
       if (!Array.isArray(fresh.paragraphs) || !fresh.paragraphs.length) throw Error('Không có cấu trúc đoạn hợp lệ.');
       const config = JSON.stringify([input.instructions, input.model]);
@@ -140,6 +140,7 @@ async function translate(record, message) {
       }
       const session = record.session, offset = session.count;
       const remaining = session.paragraphs.slice(offset);
+      overlayRemaining = remaining;
       send({ type: 'overlayStart', count: session.count, total: session.paragraphs.length });
       if (!remaining.length) { terminal = {type: 'done'}; return; }
       input.paragraphs = remaining.map((paragraph, i) => ({...paragraph, id: `p${i + 1}`}));
@@ -165,6 +166,16 @@ async function translate(record, message) {
           const line = buffer.slice(0, at); buffer = buffer.slice(at + 1); if (!line.trim()) continue;
           const event = JSON.parse(line);
           if (event.type === 'delta') { own.signal.throwIfAborted(); if (parser) parser.push(String(event.text || '')); else send({ type: 'delta', text: String(event.text || '') }); }
+          if (event.type === 'replace' && !parser) { own.signal.throwIfAborted(); send({ type: 'replace', text: String(event.text || '') }); }
+          if (event.type === 'paragraphUpdate' && parser && overlayRemaining && event.paragraph) {
+            own.signal.throwIfAborted();
+            const idx = input.paragraphs.findIndex(p => p.id === event.paragraph.id);
+            if (idx >= 0 && Array.isArray(event.paragraph.runs) && event.paragraph.runs.length === input.paragraphs[idx].runs.length) {
+              const mapped = { id: overlayRemaining[idx].id, runs: event.paragraph.runs.map(run => ({ text: String(run.text ?? ''), marks: Array.isArray(run.marks) ? [...run.marks] : [] })) };
+              post(record.page, { type: 'paragraphUpdate', requestId: message.requestId, paragraph: mapped });
+              send({ type: 'paragraphUpdate', paragraph: mapped });
+            }
+          }
           if (event.type === 'error') throw Error(event.message || 'Lỗi dịch.');
           if (event.type === 'done') { own.signal.throwIfAborted(); parser?.finish(); completed = true; terminal = {type: 'done', usage: event.usage}; return; }
         }

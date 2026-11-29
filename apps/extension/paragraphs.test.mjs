@@ -84,3 +84,31 @@ test('deterministic geometry reserves only excess, hides zero spacers, tracks po
   top=180; w.document.querySelector('#scroller').dispatchEvent(new w.Event('scroll',{bubbles:true})); await flush(); assert.equal(box.style.top,'180px');
   top=200; await new Promise(resolve=>setTimeout(resolve,130)); assert.equal(box.style.top,'200px'); const reads=outputReads; await new Promise(resolve=>setTimeout(resolve,130)); assert.equal(outputReads,reads,'unchanged geometry must not trigger full layouts'); assert.equal(element.querySelector('strong span').firstChild,text); overlay.close(); assert.equal(w.document.querySelectorAll('[data-inkport]').length,0); await w.happyDOM.abort();
 });
+
+test('overlay live-patch updates rendered paragraph in place and worker forwards paragraphUpdate and replace', async () => {
+  const w = setup('<article><p>Source one</p></article>');
+  const snap = w.InkportDetector.snapshot(w.InkportDetector.blocks());
+  const segments = w.InkportParagraphs.build(snap);
+  const overlay = w.InkportOverlay(segments);
+  overlay.add({ id: 'p1', runs: [{ text: 'Mang theo 洛珈', marks: [] }] });
+  assert.equal(w.document.querySelector('[data-inkport=overlay]').textContent, 'Mang theo 洛珈');
+  overlay.update({ id: 'p1', runs: [{ text: 'Mang theo Lạc Già', marks: [] }] });
+  assert.equal(w.document.querySelector('[data-inkport=overlay]').textContent, 'Mang theo Lạc Già');
+  overlay.close(); w.happyDOM.abort();
+
+  const paragraphs = [{ id: 'p1', runs: [{ text: 'Source one', marks: [] }] }];
+  const first = { id: 'p1', runs: [{ text: 'Mang theo 洛珈', marks: [] }] };
+  const fixed = { id: 'p1', runs: [{ text: 'Mang theo Lạc Già', marks: [] }] };
+  const h = workerHarness(async () => new Response([
+    JSON.stringify({ type: 'delta', text: JSON.stringify(first) + '\n' }),
+    JSON.stringify({ type: 'paragraphUpdate', paragraph: fixed }),
+    JSON.stringify({ type: 'done' })
+  ].join('\n') + '\n'));
+  const s = h.session(); s.setRegion({ text: 'Source one', valid: true, count: 1, paragraphs });
+  await s.ui.send({ type: 'translate', requestId: '1', input: { mode: 'overlay', text: 'Source one', instructions: 'translate', model: 'test' } });
+  await tick();
+  const pagePatch = s.page.events.find(e => e.type === 'paragraphUpdate');
+  assert.equal(pagePatch?.paragraph?.runs?.[0]?.text, 'Mang theo Lạc Già');
+  assert.ok(s.ui.events.some(e => e.type === 'done'));
+  s.page.close();
+});

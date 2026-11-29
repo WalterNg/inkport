@@ -95,7 +95,7 @@ test('Dịch qua bridge giữ đúng input/prompt, NDJSON hoàn tất; lỗi quy
   const events = (await response.text()).trim().split('\n').map(JSON.parse);
   assert.deepEqual(events.map(e => e.type), ['delta', 'done']);
   const sent = JSON.parse(app.calls.at(-1).options.body);
-  assert.equal(sent.instructions, payload.instructions); assert.equal(sent.input[0].content, text);
+  assert.ok(sent.instructions.includes(payload.instructions)); assert.match(sent.instructions, /<<<PLAN>>>/); assert.equal(sent.input[0].content, text);
   assert.equal(sent.store, false); assert.equal(sent.stream, true);
   const count = app.calls.length;
   const tooLong = await fetch(app.origin + '/extension/translate', { method: 'POST', headers, body: JSON.stringify({ ...payload, text: '中'.repeat(30001) }) });
@@ -132,6 +132,6 @@ test('overlay validates source separately from bounded metadata and adds protoco
   assert.throws(()=>validateTranslation({...input,paragraphs:[{id:'p2',runs:input.paragraphs[0].runs}]}));
   assert.throws(()=>validateTranslation({...input,paragraphs:[{id:'p1',runs:[{text:input.text,marks:['html']}]}]}));
   const response = new EventEmitter(); Object.assign(response,{destroyed:false,headersSent:false,writeHead(){this.headersSent=true},flushHeaders(){},write(){},end(){}});
-  let calls=0; const connection={sessionAbort:new AbortController(),ensureSession:async()=>{},translate:async(request)=>{ calls++; assert.equal(request.model,'chosen'); assert.match(request.instructions,/TRANSPORT PROTOCOL/); assert.equal(request.instructions.split('TRANSPORT PROTOCOL').length,2); assert.equal(JSON.parse(request.text)[0].runs[0].text.length,30000); }};
+  let calls=0; const connection={sessionAbort:new AbortController(),ensureSession:async()=>{},translate:async(request, onEvent)=>{ calls++; assert.equal(request.model,'chosen'); assert.match(request.instructions,/OVERLAY PROTOCOL/); assert.equal(request.instructions.split('OVERLAY PROTOCOL').length,2); assert.ok(request.text.startsWith('[p1] ')); assert.equal(request.text.length, 30005); onEvent({type:'delta',text:'<<<PLAN>>>\n- Test\n<<<END_PLAN>>>\n<<<TRANSLATION>>>\n[p1] Đã dịch'}); onEvent({type:'done'}); }};
   await serveTranslation(response,connection,input); assert.equal(calls,1);
 });
