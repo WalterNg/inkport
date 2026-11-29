@@ -4,6 +4,8 @@
     const D = globalThis.InkportDetector;
     let all = [], start = -1, end = -1, current = null, choosing = null, listener = () => {}, marks = [], closed = false, drag = null, scrollFrame = null, pendingStart = null, refreshTimer = null, refreshDeadline = null, autoScope = null;
     const handles = {};
+    let overlay = null, overlaySegments = null, overlayRequest = null;
+    function clearOverlay() { overlay?.close(); overlay = null; overlaySegments = null; overlayRequest = null; }
     const highlightName = production ? 'inkport-region' : 'inkport-' + Math.random().toString(36).slice(2);
     const state = () => ({ text: current?.text || '', count: current?.blocks.length || 0, valid: !drag && Boolean(current?.valid()) && scopeValid() });
     const emit = (message, error = false) => listener({ type: 'region', ...state(), ...(message ? { message, error } : {}) });
@@ -190,7 +192,7 @@
       firstRange.collapse(true); lastRange.collapse(false);
       marker('start', firstRange.getBoundingClientRect()); const last = lastRange.getBoundingClientRect(); marker('end', { left: last.left, top: last.bottom });
     }
-    function update(next, message) { current = next; paint(); emit(message); }
+    function update(next, message) { clearOverlay(); current = next; paint(); emit(message); }
     function cancelRefresh() {
       clearTimeout(refreshTimer); clearTimeout(refreshDeadline);
       refreshTimer = refreshDeadline = null;
@@ -202,6 +204,7 @@
       return nodes.length === autoScope.nodes.length && nodes.every((node, index) => node === autoScope.nodes[index]);
     }
     function reset() {
+      clearOverlay();
       stopDrag(false, true); current = null; all = []; start = end = -1;
       choosing = null; pendingStart = null; autoScope = null; clear();
     }
@@ -265,6 +268,18 @@
     window.addEventListener('scroll', paint, true); window.addEventListener('resize', paint);
     return {
       onChange(fn) { listener = fn; }, state,
+      prepareOverlay(requestId) {
+        clearOverlay();
+        if (!state().valid) throw Error('Vùng gốc đã thay đổi.');
+        overlaySegments = globalThis.InkportParagraphs.build(current); overlayRequest = requestId;
+        overlay = globalThis.InkportOverlay(overlaySegments);
+        return globalThis.InkportParagraphs.metadata(overlaySegments);
+      },
+      overlayEvent(event) {
+        if (event.type === 'overlayClear') { clearOverlay(); return; }
+        if (event.type === 'overlaySettings') { overlay?.settings(event); return; }
+        if (event.requestId === overlayRequest && state().valid && event.type === 'paragraph') overlay?.add(event.paragraph);
+      },
       command(command) {
         if (closed) return;
         stopDrag(true, true);

@@ -22,7 +22,7 @@ export async function createPrototype({ port = 1455, dataDir = join(root, '.loca
     let size = 0; const chunks = [];
     for await (const chunk of req) {
       size += chunk.length;
-      if (size > 200000) throw new PublicError('Nội dung vượt giới hạn thử nghiệm.', 413);
+      if (size > ((req.url?.split('?')[0] === '/extension/translate' || req.url?.split('?')[0] === '/api/translate') ? 1100000 : 200000)) throw new PublicError('Nội dung vượt giới hạn thử nghiệm.', 413);
       chunks.push(chunk);
     }
     try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
@@ -52,6 +52,8 @@ export async function createPrototype({ port = 1455, dataDir = join(root, '.loca
         '/demo/demo.js': ['fixtures/demo.js', 'text/javascript'],
         '/demo/detector.js': ['detector.js', 'text/javascript'],
         '/demo/panel.js': ['panel.js', 'text/javascript'],
+        '/demo/paragraphs.js': ['paragraphs.js', 'text/javascript'],
+        '/demo/overlay.js': ['overlay.js', 'text/javascript'],
         '/demo/region.js': ['region.js', 'text/javascript'],
         '/demo/content.js': ['content.js', 'text/javascript'],
       };

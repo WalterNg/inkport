@@ -33,7 +33,11 @@
     }
     if (event.type === 'uiReady') clearTimeout(loadTimer);
     if (event.type === 'regionCommand') region.command(event.command);
-    if (event.type === 'validate') send({ type: 'validated', requestId: event.requestId, ...region.state() });
+    if (event.type === 'validate') {
+      try { send({ type: 'validated', requestId: event.requestId, ...region.state(), ...(event.mode === 'overlay' ? { paragraphs: region.prepareOverlay(event.requestId) } : {}) }); }
+      catch (error) { send({ type: 'validated', requestId: event.requestId, valid: false, message: error.message }); }
+    }
+    if (['paragraph','overlaySettings','overlayClear'].includes(event.type)) region.overlayEvent(event);
     if (event.type === 'layout' && frame) frame.style.setProperty('height', event.collapsed ? '84px' : '100vh', 'important');
     if (event.type === 'close') close();
   });

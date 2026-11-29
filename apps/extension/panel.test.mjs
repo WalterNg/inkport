@@ -538,3 +538,8 @@ test('Chương div/BR không bị hủy dịch vì widget cùng cấp đổi nod
   assert.equal(s.messages.filter(message => message.type === 'cancel').length, cancelCount);
   assert.equal(s.$('cancel').disabled, false);
 });
+
+test('leaving overlay reading mode clears visible page overlay before hiding controls', () => {
+  const s=setup({production:true}); s.$('reading-mode').value='overlay'; s.$('reading-mode').onchange(); assert.equal(s.$('overlay-controls').hidden,false);
+  s.$('reading-mode').value='text'; s.$('reading-mode').onchange(); assert.equal(s.$('overlay-controls').hidden,true); assert.ok(s.messages.some(message=>message.type==='overlayClear')); s.mounted.close();
+});

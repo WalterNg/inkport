@@ -9,6 +9,17 @@ export function validateTranslation(input) {
     if (typeof input?.[field] !== 'string' || !input[field].trim() || input[field].length > limit)
       throw new PublicError(`Trường ${field} bị thiếu hoặc vượt giới hạn ${limit} ký tự.`);
   }
+  if (input.mode !== undefined && input.mode !== 'overlay') throw new PublicError('Chế độ dịch không hợp lệ.');
+  if (input.mode === 'overlay') {
+    if (!Array.isArray(input.paragraphs) || !input.paragraphs.length || input.paragraphs.length > 1000 || JSON.stringify(input.paragraphs).length > 256000) throw new PublicError('Metadata đoạn vượt giới hạn.');
+    for (const [i, paragraph] of input.paragraphs.entries()) {
+      if (paragraph?.id !== `p${i + 1}` || !Array.isArray(paragraph.runs) || !paragraph.runs.length || paragraph.runs.length > 256) throw new PublicError('Mã hoặc định dạng đoạn không hợp lệ.');
+      for (const run of paragraph.runs) if (!run || typeof run.text !== 'string' || !run.text.length || !Array.isArray(run.marks) || ![[], ['bold'], ['italic'], ['bold','italic']].some(marks => JSON.stringify(marks) === JSON.stringify(run.marks))) throw new PublicError('Định dạng đoạn không hợp lệ.');
+    }
+    const normalize = value => value.replace(/\s+/gu, ' ').trim();
+    const source = normalize(input.paragraphs.map(paragraph => paragraph.runs.map(run => run.text).join('')).join('\n'));
+    if (source.length > 30000 || source !== normalize(input.text)) throw new PublicError('Metadata không khớp nguồn hoặc vượt giới hạn 30000 ký tự.');
+  }
 }
 
 export async function serveTranslation(res, connection, input, bridgeSignal) {
@@ -24,7 +35,12 @@ export async function serveTranslation(res, connection, input, bridgeSignal) {
     if (connection.busy) throw new PublicError('Một yêu cầu dịch đang chạy.', 409);
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8' });
     res.flushHeaders();
-    await connection.translate(input, emit, signal);
+    const request = input.mode === 'overlay' ? {
+      ...input,
+      instructions: input.instructions + '\n\nTRANSPORT PROTOCOL (takes precedence over plain-text output instructions): Translate every source paragraph in order. Return ONLY newline-delimited JSON, one complete object per line, no code fences: {"id":"p1","runs":[{"text":"translated text","marks":[]}]}. Copy each id and each runs array length and marks EXACTLY from source. Translate each run text, preserve newlines and whitespace-only runs exactly. Do not omit, duplicate, reorder or add paragraphs or runs. Each object must be complete before the next line. Source is the JSON paragraph array in the user message. Never output HTML.',
+      text: JSON.stringify(input.paragraphs)
+    } : input;
+    await connection.translate(request, emit, signal);
   } catch (e) {
     if (!res.headersSent) throw e;
     emit({ type: 'error', message: e instanceof PublicError ? e.message : 'Kết nối bị gián đoạn. Bản dịch có thể chưa đầy đủ.', code: e instanceof PublicError ? e.code : '' });

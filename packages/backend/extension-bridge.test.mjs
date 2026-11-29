@@ -122,3 +122,16 @@ test('Hủy kết nối extension hủy yêu cầu upstream và bỏ trạng th�
   await Promise.race([aborted, new Promise((_, reject) => setTimeout(() => reject(Error('Không hủy upstream')), 1500))]);
   await new Promise(resolve => setImmediate(resolve)); assert.equal(app.connection.busy, false);
 });
+
+test('overlay validates source separately from bounded metadata and adds protocol once while keeping model', async t => {
+  const {validateTranslation, serveTranslation} = await import('./extension-bridge.mjs');
+  const {EventEmitter} = await import('node:events');
+  const input = {text:'中'.repeat(30000), instructions:'Dịch', model:'chosen', mode:'overlay', paragraphs:[{id:'p1',runs:[{text:'中'.repeat(30000),marks:['bold']}]}]};
+  assert.doesNotThrow(()=>validateTranslation(input));
+  assert.throws(()=>validateTranslation({...input,text:'x'}));
+  assert.throws(()=>validateTranslation({...input,paragraphs:[{id:'p2',runs:input.paragraphs[0].runs}]}));
+  assert.throws(()=>validateTranslation({...input,paragraphs:[{id:'p1',runs:[{text:input.text,marks:['html']}]}]}));
+  const response = new EventEmitter(); Object.assign(response,{destroyed:false,headersSent:false,writeHead(){this.headersSent=true},flushHeaders(){},write(){},end(){}});
+  let calls=0; const connection={sessionAbort:new AbortController(),ensureSession:async()=>{},translate:async(request)=>{ calls++; assert.equal(request.model,'chosen'); assert.match(request.instructions,/TRANSPORT PROTOCOL/); assert.equal(request.instructions.split('TRANSPORT PROTOCOL').length,2); assert.equal(JSON.parse(request.text)[0].runs[0].text.length,30000); }};
+  await serveTranslation(response,connection,input); assert.equal(calls,1);
+});

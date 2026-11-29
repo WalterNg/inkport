@@ -148,5 +148,5 @@
     const text = normalize(selected.join('\n\n')); if (!text) throw Error('Vùng bôi đen rỗng.');
     const result = snapshot(list, text); result.range = range.cloneRange(); return result;
   }
-  globalThis.InkportDetector = { blocks, detect, snapshot, fromSelection };
+  globalThis.InkportDetector = { blocks, detect, snapshot, fromSelection, visible, breakCount };
 })();

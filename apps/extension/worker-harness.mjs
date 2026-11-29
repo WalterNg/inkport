@@ -1,5 +1,6 @@
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
+const paragraphs = await readFile(new URL('./paragraphs.js', import.meta.url), 'utf8');
 const code = await readFile(new URL('./background.js', import.meta.url), 'utf8');
 export const tick = () => new Promise(resolve => setImmediate(resolve));
 export function workerHarness(request = async url => Response.json(url.endsWith('/models') ? { models: [{ slug: 'test', name: 'Test' }] } : { enabled: true })) {
@@ -12,7 +13,7 @@ export function workerHarness(request = async url => Response.json(url.endsWith(
       remove: async key => { if (storageFailure) throw Error('storage failed'); delete storage[key]; },
       set: async value => { if (storageFailure) throw Error('storage failed'); await tick(); Object.assign(storage, structuredClone(value)); writes.push(value); } } },
     action: { onClicked: { addListener: fn => handlers.action = fn } }, scripting: { insertCSS: async () => {}, executeScript: async () => {} } };
-  vm.runInNewContext(code, { chrome, AbortController, AbortSignal, TextDecoder, setInterval: () => 1, clearInterval() {}, setTimeout, clearTimeout, URL,
+  vm.runInNewContext(paragraphs + '\n' + code, { importScripts() {}, chrome, AbortController, AbortSignal, TextDecoder, setInterval: () => 1, clearInterval() {}, setTimeout, clearTimeout, URL,
     fetch: async (...args) => { calls.push(args); return request(...args); } });
   function port(name, sender, onEvent = () => {}) {
     let onMessage, onDisconnect, closed = false; const events = [];

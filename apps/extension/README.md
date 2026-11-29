@@ -18,7 +18,7 @@ Bảng nổi tiếng Việt nhận diện nội dung chương, tô vùng và m�
 - Bản gốc và bản dịch chỉ có ô văn bản; nút copy dạng icon nằm trong góc phải ô, hiện khi hover hoặc focus (luôn hiện trên thiết bị cảm ứng). Bản dịch nhận streaming, có thể sửa và sao chép. **Hủy** giữ phần đã nhận và báo chưa hoàn tất.
 - Nội dung trang đổi (kể cả khi dùng Google Dịch): Inkport vô hiệu vùng cũ rồi tự đọc lại sau khi trang ngừng thay đổi một nhịp. Kiểm tra bản gốc và vùng vàng mới trước khi bấm **Dịch**; không có nút nhận diện lại và không tự gửi dịch. Nếu đang dịch, lượt cũ bị hủy và giữ phần bản dịch đã nhận. Prompt, model và bản dịch đang sửa được giữ nguyên. Tự nhận diện chỉ là gợi ý; không đảm bảo đúng mọi website. Giới hạn thử nghiệm là 30.000 ký tự/lượt.
 - Lỗi backend/ghép/phiên/hạn mức giữ nguyên ô gốc, prompt và bản dịch trong bảng hiện tại. Chạy backend, ghép lại hoặc kết nối lại ChatGPT theo lỗi rồi thử lại thủ công. Không tự retry hay mua credit. Đóng bảng hoặc tab hủy yêu cầu đang chạy; **đóng bảng không lưu bản dịch**, hãy sao chép bản cần giữ trước khi đóng.
-- Thu gọn bằng **−**, đóng bằng **×** hoặc bấm lại biểu tượng extension. Đóng sẽ gỡ toàn bộ highlight và mốc; không thay văn bản trang.
+- Thu gọn bằng **−**, đóng bằng **×** hoặc bấm lại biểu tượng extension. Đóng sẽ gỡ toàn bộ highlight, mốc và lớp phủ; văn bản nguồn được giữ nguyên.
 
 ## Fixture và kiểm thử
 
@@ -36,7 +36,7 @@ Runtime extension cần Chrome 124 trở lên và không cần build/dependency.
 
 ## Ranh giới bảo mật
 
-`activeTab`, `scripting`, `storage`; host permission duy nhất loopback cổng 1455. Giao diện production chạy trong iframe chrome-extension origin; script website không đọc được prompt/bản dịch. Content script chỉ giữ vùng gốc/highlight. Worker xác thực port của frame chính HTTP(S) và iframe panel cùng tab; chỉ options đúng URL của extension được ghép. Trước mỗi lượt dịch, worker kiểm lại vùng gốc còn hợp lệ; nút Dịch production đòi thao tác người dùng thật. Không có cầu nối `window.postMessage` từ website. OpenAI token nằm ở backend. Prompt/kết quả được đưa vào textarea/textContent trong iframe, không render HTML trả về. Highlight dùng CSS đóng gói được chèn bởi scripting API; không sửa CSP của website. Pairing không nới cookie/Origin protections của `/api/*`. Không gửi hay lưu bản dịch lên website nguồn.
+`activeTab`, `scripting`, `storage`; host permission duy nhất loopback cổng 1455. Giao diện production chạy trong iframe chrome-extension origin; script website không đọc được prompt và bản dịch trong bảng. Chế độ đọc trên trang đưa bản dịch vào DOM để hiển thị lớp phủ, nên script website có thể đọc phần bản dịch đó. Content script giữ vùng gốc/highlight và các đoạn dịch đã hoàn chỉnh khi bật lớp phủ. Worker xác thực port của frame chính HTTP(S) và iframe panel cùng tab; chỉ options đúng URL của extension được ghép. Trước mỗi lượt dịch, worker kiểm lại vùng gốc còn hợp lệ; nút Dịch production đòi thao tác người dùng thật. Không có cầu nối `window.postMessage` từ website. OpenAI token nằm ở backend. Prompt/kết quả được đưa vào textarea/textContent trong iframe, không render HTML trả về. Highlight dùng CSS đóng gói được chèn bởi scripting API; không sửa CSP của website. Pairing không nới cookie/Origin protections của `/api/*`. Inkport không chủ động gửi bản dịch lên máy chủ hoặc lưu vào storage của website nguồn; website vẫn có thể đọc bản dịch đang phủ trong DOM.
 
 Kiểm thử tích hợp bổ sung: worker streaming thành công tới panel; lưu hai prompt đồng thời rồi mở lại; lỗi storage không báo lưu giả; giữ draft khi retry lỗi sớm; loại click tổng hợp ở UI production.
 
@@ -44,3 +44,12 @@ Kiểm thử tích hợp bổ sung: worker streaming thành công tới panel; l
 Bản 0.1.2 sửa kéo mốc trên Qidian: bỏ UI `review` trong container nội dung Qidian đã nhận diện khỏi nguồn, và xác minh theo văn bản hợp lệ của các đoạn đã chọn. Thay bộ đếm bình luận hoặc UI bị loại không vô hiệu vùng; sửa/chèn/xóa/ẩn/đảo văn bản hoặc thay DOM nguồn sẽ làm vùng nguồn tự cập nhật. Fixture có ô **Bình luận động như Qidian** để thử cùng lúc kéo và thay bộ đếm, không dùng nội dung chương Qidian thật.
 
 Bản 0.1.3 cho kéo/bấm hai mốc theo từ ở giữa câu, giữ điểm cắt còn lại, và lọc điều hướng/quảng bá cuối chương kể cả khi chung div/BR hoặc chia qua thẻ inline.
+
+
+### Đọc bản dịch trên trang
+
+Chọn **Đọc trên trang · lớp phủ theo đoạn**, kiểm tra vùng gốc rồi bấm **Dịch**. Inkport gửi cả vùng trong một request (tối đa 30.000 ký tự nguồn), giữ prompt và model đã chọn. Mỗi đoạn chỉ xuất hiện khi đã nhận đủ mã và định dạng; ô bản dịch chứa văn bản sạch để sửa/sao chép. Lỗi cấu trúc hoặc hủy giữ các đoạn hoàn chỉnh và để nguyên nguồn phần còn lại; không tự retry hay gọi lượt rà model.
+
+Độ che nền chỉ thay độ trong của nền, chữ vẫn rõ. **Xem bản gốc** khôi phục chiều cao gốc tạm thời; **Tắt lớp phủ** gỡ lớp phủ, và đóng bảng dọn node/listener của Inkport. Nguồn không bị thay hoặc bọc lại. Vùng chọn cắt giữa đoạn giữ phần trước/sau bằng văn bản gốc tại chỗ, không gửi phần ngoài vùng chọn để dịch. Định dạng hỗ trợ tiêu đề, đậm/nghiêng, căn lề/thụt đầu dòng, BR và đoạn div. Bản dịch dài thêm chiều cao bằng spacer riêng.
+
+**Website có thể đọc bản dịch trong DOM của trang.** Không đưa token hay prompt vào DOM website. Lớp phủ không bảo đảm mọi bố cục web (nhất là nhiều cột, transform và vị trí cố định), cũng không bảo đảm ngữ nghĩa bản dịch. Chế độ ô văn bản vẫn có sẵn. Fixture `/demo/chapter` có chế độ lỗi mã đoạn và streaming chậm để kiểm tra hủy; không gửi mạng trừ khi chọn kết nối thật và bấm Dịch.

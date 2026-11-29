@@ -1,3 +1,4 @@
+importScripts('paragraphs.js');
 const BACKEND = 'http://127.0.0.1:1455';
 const storageReady = chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
 const optionsURL = chrome.runtime.getURL('options.html');
@@ -78,7 +79,7 @@ function dispose(record) {
   try { record.ui?.disconnect(); } catch {}
   try { record.page.disconnect(); } catch {}
 }
-function validateRegion(record, requestId, signal) {
+function validateRegion(record, requestId, signal, mode) {
   return new Promise((resolve, reject) => {
     const cleanup = () => { clearTimeout(timer); signal.removeEventListener('abort', abort); record.validation = null; };
     const abort = () => { cleanup(); reject(Object.assign(Error('Đã hủy.'), { name: 'AbortError' })); };
@@ -86,20 +87,31 @@ function validateRegion(record, requestId, signal) {
     record.validation = { requestId, resolve(value) { cleanup(); resolve(value); }, reject(error) { cleanup(); reject(error); } };
     signal.addEventListener('abort', abort, { once: true });
     if (signal.aborted) { abort(); return; }
-    if (!post(record.page, { type: 'validate', requestId })) { cleanup(); reject(Error('Trang nguồn mất kết nối.')); }
+    if (!post(record.page, { type: 'validate', requestId, mode })) { cleanup(); reject(Error('Trang nguồn mất kết nối.')); }
   });
 }
 async function translate(record, message) {
   // Một request bị từ chối không được xóa controller thuộc request khác.
   if (record.controller) { post(record.ui, failure(Error('Một bản dịch đang chạy.'), 'translate', message.requestId)); return; }
   const own = new AbortController(); record.controller = own;
-  const send = event => { if (!record.closed) post(record.ui, { ...event, operation: 'translate', requestId: message.requestId }); };
+  const send = event => { if (!record.closed && !own.signal.aborted) post(record.ui, { ...event, operation: 'translate', requestId: message.requestId }); };
   try {
-    const input = message.input;
+    const input = { text: message.input?.text, instructions: message.input?.instructions, model: message.input?.model, ...(message.input?.mode === 'overlay' ? {mode: 'overlay'} : {}) };
     for (const [key, limit] of [['text', 30000], ['instructions', 8000], ['model', 200]])
       if (typeof input?.[key] !== 'string' || !input[key].trim() || input[key].length > limit) throw Error('Nội dung, prompt hoặc model không hợp lệ.');
-    const fresh = await validateRegion(record, message.requestId, own.signal);
+    const fresh = await validateRegion(record, message.requestId, own.signal, input.mode);
     if (!fresh.valid || fresh.text !== input.text) throw Error('Vùng gốc đã thay đổi. Hãy nhận diện và kiểm tra lại trước khi dịch.');
+    let parser;
+    if (input.mode === 'overlay') {
+      if (!Array.isArray(fresh.paragraphs) || !fresh.paragraphs.length) throw Error('Không có cấu trúc đoạn hợp lệ.');
+      input.paragraphs = fresh.paragraphs;
+      send({ type: 'overlayStart', count: input.paragraphs.length });
+      parser = InkportParagraphs.parser(input.paragraphs, (paragraph, count) => {
+        if (own.signal.aborted) return;
+        post(record.page, {type: 'paragraph', requestId: message.requestId, paragraph});
+        send({type: 'paragraph', paragraph, count, total: input.paragraphs.length});
+      });
+    } else post(record.page, {type: 'overlayClear'});
     const response = await call('/extension/translate', input, own.signal);
     const reader = response.body.getReader(), decoder = new TextDecoder(); let buffer = '', completed = false;
     try {
@@ -109,16 +121,16 @@ async function translate(record, message) {
         while ((at = buffer.indexOf('\n')) >= 0) {
           const line = buffer.slice(0, at); buffer = buffer.slice(at + 1); if (!line.trim()) continue;
           const event = JSON.parse(line);
-          if (event.type === 'delta') send({ type: 'delta', text: String(event.text || '') });
+          if (event.type === 'delta') { own.signal.throwIfAborted(); if (parser) parser.push(String(event.text || '')); else send({ type: 'delta', text: String(event.text || '') }); }
           if (event.type === 'error') throw Error(event.message || 'Lỗi dịch.');
-          if (event.type === 'done') { completed = true; send({ type: 'done', usage: event.usage }); return; }
+          if (event.type === 'done') { own.signal.throwIfAborted(); parser?.finish(); completed = true; send({ type: 'done', usage: event.usage }); return; }
         }
         if (buffer.length > 2000000) throw Error('Khung dữ liệu vượt giới hạn.');
         if (chunk.done) break;
       }
       if (!completed) throw Error('Luồng kết thúc sớm; bản dịch chưa hoàn tất.');
     } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
-  } catch (e) { send(failure(e, 'translate', message.requestId)); }
+  } catch (e) { if (!record.closed) post(record.ui, failure(e, 'translate', message.requestId)); }
   finally { if (record.controller === own) record.controller = null; }
 }
 chrome.runtime.onConnect.addListener(port => {
@@ -134,7 +146,7 @@ chrome.runtime.onConnect.addListener(port => {
       if (message.type === 'heartbeat') { record.lastBeat = Date.now(); post(record.ui, { type: 'heartbeat' }); }
       if (message.type === 'region' || message.type === 'validated') {
         const region = { type: 'region', text: typeof message.text === 'string' ? message.text : '', count: Number(message.count) || 0,
-          valid: message.valid === true, message: typeof message.message === 'string' ? message.message : '', error: Boolean(message.error) };
+          ...(message.type === 'validated' && Array.isArray(message.paragraphs) ? {paragraphs: message.paragraphs} : {}), valid: message.valid === true, message: typeof message.message === 'string' ? message.message : '', error: Boolean(message.error) };
         record.region = region;
         if (message.type === 'validated' && record.validation?.requestId === message.requestId) record.validation.resolve(region);
         else if (message.type === 'region') { post(record.ui, region); if (!region.valid) record.controller?.abort(); }
@@ -154,6 +166,8 @@ chrome.runtime.onConnect.addListener(port => {
     const { type, requestId } = message;
     try {
       if (type === 'heartbeat') { record.lastBeat = Date.now(); post(port, { type: 'heartbeat' }); return; }
+      if (type === 'overlaySettings') { post(record.page, {type, visible: message.visible !== false, opacity: Number(message.opacity)}); return; }
+      if (type === 'overlayClear') { post(record.page, {type}); return; }
       if (type === 'cancel') { record.controller?.abort(); return; }
       if (type === 'close') { dispose(record); return; }
       if (type === 'layout') { post(record.page, { type: 'layout', collapsed: message.collapsed === true }); return; }
@@ -170,6 +184,6 @@ chrome.action.onClicked.addListener(async tab => {
   if (!tab.id || !/^https?:\/\//.test(tab.url || '')) { await chrome.runtime.openOptionsPage(); return; }
   try {
     await chrome.scripting.insertCSS({ target: { tabId: tab.id }, files: ['highlight.css'] });
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['detector.js', 'region.js', 'content.js'] });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['detector.js', 'paragraphs.js', 'overlay.js', 'region.js', 'content.js'] });
   } catch { await chrome.runtime.openOptionsPage(); }
 });
