@@ -2,6 +2,68 @@
   if (globalThis.InkportOverlay) return;
   globalThis.InkportOverlay = function createOverlay(segments) {
     const entries = new Map(); let closed = false, visible = true, opacity = .94, frame = null;
+    const HOVER_DELAY = 3000;
+    let hoverEntry = null, hoverTimer = null, comparison = null, backdrop = null, pointer = null;
+    function endComparison() {
+      clearTimeout(hoverTimer); hoverTimer = null; hoverEntry = null;
+      comparison?.remove(); backdrop?.remove(); comparison = backdrop = null;
+    }
+    function contains(rect, point) {
+      return rect && rect.right > rect.left && rect.bottom > rect.top && point && point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom;
+    }
+    function startComparison(entry) {
+      hoverTimer = null;
+      if (closed || !visible || hoverEntry !== entry || !entry.segment.element.isConnected ||
+          !contains(entry.hoverRect, pointer)) { endComparison(); return; }
+      const rect = entry.box.getBoundingClientRect();
+      backdrop = document.createElement('div'); backdrop.dataset.inkport = 'compare-backdrop';
+      backdrop.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483645;pointer-events:none;background:rgba(23,33,37,.18);backdrop-filter:blur(4px);';
+      comparison = document.createElement('div'); comparison.dataset.inkport = 'comparison';
+      comparison.setAttribute('role', 'region'); comparison.setAttribute('aria-label', 'So sánh bản dịch và bản gốc');
+      comparison.tabIndex = 0;
+      const width = Math.min(rect.width, Math.max(1, innerWidth - 16));
+      const left = Math.max(8, Math.min(rect.left, innerWidth - width - 8));
+      const top = Math.max(8, Math.min(rect.top - 16, innerHeight - 120));
+      comparison.style.cssText = `all:initial;position:fixed;z-index:2147483646;box-sizing:border-box;display:block;pointer-events:auto;overflow:auto;overscroll-behavior:contain;left:${left}px;top:${top}px;width:${width}px;max-height:${Math.max(1, innerHeight - top - 8)}px;border-radius:8px;box-shadow:0 8px 32px rgba(0,0,0,.25);`;
+      const translated = entry.box.cloneNode(true);
+      translated.dataset.inkport = 'compare-translation';
+      // Keep the copied typography; remove placement and clipping from the reading overlay.
+      for (const key of ['position','left','top','width','min-height','clip-path','z-index']) translated.style.removeProperty(key);
+      translated.style.position = 'relative'; translated.style.pointerEvents = 'auto';
+      background(translated, getComputedStyle(entry.segment.element).color);
+      // An opaque comparison surface prevents the original page showing through both versions.
+      translated.style.backgroundColor = translated.style.backgroundColor.replace(/,\s*[\d.]+\)$/, ', 1)');
+      const original = translated.cloneNode(false); original.dataset.inkport = 'compare-original';
+      original.style.borderTop = '1px solid currentColor'; original.style.paddingTop = '8px';
+      // Reuse the normalized source runs, including context around partial selections.
+      for (const run of [...(entry.segment.prefix || []), ...entry.segment.runs, ...(entry.segment.suffix || [])]) {
+        const span = translated.firstElementChild.cloneNode(false); span.textContent = run.text;
+        span.style.setProperty('font-weight', run.marks.includes('bold') ? '700' : '400', 'important');
+        span.style.setProperty('font-style', run.marks.includes('italic') ? 'italic' : 'normal', 'important'); original.append(span);
+      }
+      comparison.append(translated, original); document.documentElement.append(backdrop, comparison);
+    }
+    function onPointerMove(event) {
+      if (!visible || closed) { endComparison(); return; }
+      if (comparison?.contains(event.target)) return;
+      if (event.pointerType === 'touch' || event.buttons) { endComparison(); return; }
+      pointer = {x:event.clientX, y:event.clientY};
+      if (comparison && (comparison.contains(event.target) || contains(hoverEntry.hoverRect, pointer))) return;
+      // Panel/region controls above an overlay must never trigger comparison underneath.
+      const owned = event.target.closest?.('[data-inkport]');
+      const entry = owned ? null : [...entries.values()].find(item => !item.box.hidden && contains(item.hoverRect, pointer));
+      if (entry === hoverEntry) return;
+      endComparison();
+      if (entry) { hoverEntry = entry; hoverTimer = setTimeout(() => startComparison(entry), HOVER_DELAY); }
+    }
+    function onPointerDown(event) { if (!comparison?.contains(event.target)) endComparison(); }
+    function onPointerOut(event) { if (!event.relatedTarget) endComparison(); }
+    function onKeyDown(event) { if (event.key === 'Escape') endComparison(); }
+    function onScroll(event) {
+      if (comparison?.contains(event.target)) return;
+      endComparison(); schedule();
+    }
+    function onResize() { endComparison(); schedule(); }
     const observer = new ResizeObserver(schedule);
     const mutations = new MutationObserver(records => {
       if (records.some(record => {
@@ -13,7 +75,7 @@
     // Position can change without a resize (e.g. stylesheet animation or a sibling expanding).
     const positionTimer = setInterval(() => {
       if (!visible || closed) return;
-      for (const entry of entries.values()) if (entry.position !== position(entry)) { schedule(); break; }
+      for (const entry of entries.values()) if (entry.position !== position(entry)) { endComparison(); schedule(); break; }
     }, 100);
     function position(entry) {
       const bounds = entry.segment.element.getBoundingClientRect();
@@ -28,6 +90,7 @@
     }
     function layout() {
       frame = null; if (closed) return;
+      if (hoverEntry && (!hoverEntry.segment.element.isConnected || hoverEntry.position !== position(hoverEntry))) endComparison();
       // Remove our extra height while measuring the original range, without changing any source node.
       for (const entry of entries.values()) { entry.spacer.style.height = '0px'; entry.spacer.style.setProperty('display', 'none', 'important'); }
       for (const entry of entries.values()) {
@@ -59,6 +122,7 @@
           if (/(auto|scroll|hidden|clip)/.test(css.overflowX)) { clipLeft = Math.max(clipLeft, bounds.left); right = Math.min(right, bounds.right); }
         }
         const height = box.getBoundingClientRect().height;
+        entry.hoverRect = {left:Math.max(rect.left, clipLeft), top:Math.max(rect.top, clipTop), right:Math.min(rect.right, right), bottom:Math.min(rect.top + height, bottom)};
         box.style.clipPath = `inset(${Math.max(0, clipTop - rect.top)}px ${Math.max(0, rect.right - right)}px ${Math.max(0, rect.top + height - bottom)}px ${Math.max(0, clipLeft - rect.left)}px)`;
       }
       for (const entry of entries.values()) entry.position = position(entry);
@@ -84,9 +148,18 @@
       anchor.parentNode.insertBefore(spacer, anchor.nextSibling); document.documentElement.append(box);
       entries.set(record.id, {segment, box, spacer, inline}); observer.observe(segment.element); observer.observe(document.body); schedule();
     }
-    window.addEventListener('scroll', schedule, true); window.addEventListener('resize', schedule);
-    return { add, settings(options = {}) { if (typeof options.visible === 'boolean') visible = options.visible; if (Number.isFinite(options.opacity)) opacity = Math.max(.2, Math.min(1, options.opacity)); for (const {box, segment} of entries.values()) background(box, getComputedStyle(segment.element).color); schedule(); },
-      close() { if (closed) return; closed = true; observer.disconnect(); mutations.disconnect(); clearInterval(positionTimer); if (frame !== null) cancelAnimationFrame(frame); window.removeEventListener('scroll', schedule, true); window.removeEventListener('resize', schedule); for (const {box, spacer} of entries.values()) { box.remove(); spacer.remove(); } entries.clear(); }
+    window.addEventListener('scroll', onScroll, true); window.addEventListener('resize', onResize);
+    document.addEventListener('pointermove', onPointerMove, true);
+    document.addEventListener('pointerout', onPointerOut, true);
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('visibilitychange', endComparison);
+    window.addEventListener('blur', endComparison);
+    return { add, settings(options = {}) { endComparison(); if (typeof options.visible === 'boolean') visible = options.visible; if (Number.isFinite(options.opacity)) opacity = Math.max(.2, Math.min(1, options.opacity)); for (const {box, segment} of entries.values()) background(box, getComputedStyle(segment.element).color); schedule(); },
+      close() { if (closed) return; closed = true; endComparison(); observer.disconnect(); mutations.disconnect(); clearInterval(positionTimer); if (frame !== null) cancelAnimationFrame(frame); window.removeEventListener('scroll', onScroll, true); window.removeEventListener('resize', onResize);
+        document.removeEventListener('pointermove', onPointerMove, true); document.removeEventListener('pointerout', onPointerOut, true);
+        document.removeEventListener('pointerdown', onPointerDown, true); document.removeEventListener('keydown', onKeyDown, true);
+        document.removeEventListener('visibilitychange', endComparison); window.removeEventListener('blur', endComparison); for (const {box, spacer} of entries.values()) { box.remove(); spacer.remove(); } entries.clear(); }
     };
   };
 })();
