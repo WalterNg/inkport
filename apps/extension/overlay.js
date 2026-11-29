@@ -2,17 +2,45 @@
   if (globalThis.InkportOverlay) return;
   globalThis.InkportOverlay = function createOverlay(segments) {
     const entries = new Map(); let closed = false, visible = true, opacity = .94, frame = null;
-    const HOVER_DELAY = 3000;
+    const HOVER_DELAY = 2500;
     let hoverEntry = null, hoverTimer = null, comparison = null, backdrop = null, pointer = null;
+    let hoverProgress = null, progressAnimation = null;
+    function clearHoverProgress() {
+      progressAnimation?.cancel(); progressAnimation = null;
+      hoverProgress?.remove(); hoverProgress = null;
+    }
+    function positionHoverProgress() {
+      if (!hoverProgress || !pointer) return;
+      const width = Math.min(112, Math.max(1, innerWidth - 16));
+      hoverProgress.style.left = `${Math.max(8, Math.min(pointer.x + 14, innerWidth - width - 8))}px`;
+      hoverProgress.style.top = `${Math.max(8, Math.min(pointer.y + 14, innerHeight - 40))}px`;
+    }
+    function showHoverProgress() {
+      hoverProgress = document.createElement('div'); hoverProgress.dataset.inkport = 'hover-progress';
+      hoverProgress.setAttribute('aria-hidden', 'true');
+      hoverProgress.style.cssText = 'all:initial;position:fixed;z-index:2147483646;display:block;box-sizing:border-box;width:112px;max-width:calc(100vw - 16px);height:32px;pointer-events:none;';
+      const shadow = hoverProgress.attachShadow({mode: 'open'});
+      shadow.innerHTML = `<style>
+        :host{pointer-events:none!important}*{box-sizing:border-box;pointer-events:none}
+        .hint{display:flex;align-items:center;gap:7px;width:100%;height:32px;padding:4px 9px 4px 5px;border:1px solid #c6d3c8;border-radius:20px;background:#f8f5ec;color:#214b3c;box-shadow:0 2px 8px #17212526;font:500 12px/1.2 system-ui,sans-serif;white-space:nowrap;overflow:hidden}
+        svg{display:block;width:24px;height:24px;flex:none}circle{fill:none;stroke-width:2.5}
+        .track{stroke:#214b3c26}.progress{stroke:#214b3c;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:100;transform:rotate(-90deg);transform-origin:12px 12px}
+      </style><div class="hint"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><circle class="track" cx="12" cy="12" r="9"/><circle class="progress" cx="12" cy="12" r="9" pathLength="100"/></svg><span>So sánh</span></div>`;
+      document.documentElement.append(hoverProgress); positionHoverProgress();
+      progressAnimation = shadow.querySelector('.progress').animate?.(
+        [{strokeDashoffset: '100'}, {strokeDashoffset: '0'}],
+        {duration: HOVER_DELAY, easing: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 'steps(5, end)' : 'linear', fill: 'forwards'}
+      );
+    }
     function endComparison() {
       clearTimeout(hoverTimer); hoverTimer = null; hoverEntry = null;
-      comparison?.remove(); backdrop?.remove(); comparison = backdrop = null;
+      clearHoverProgress(); comparison?.remove(); backdrop?.remove(); comparison = backdrop = null;
     }
     function contains(rect, point) {
       return rect && rect.right > rect.left && rect.bottom > rect.top && point && point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom;
     }
     function startComparison(entry) {
-      hoverTimer = null;
+      hoverTimer = null; clearHoverProgress();
       if (closed || !visible || hoverEntry !== entry || !entry.segment.element.isConnected ||
           !contains(entry.hoverRect, pointer)) { endComparison(); return; }
       const rect = entry.box.getBoundingClientRect();
@@ -52,9 +80,9 @@
       // Panel/region controls above an overlay must never trigger comparison underneath.
       const owned = event.target.closest?.('[data-inkport]');
       const entry = owned ? null : [...entries.values()].find(item => !item.box.hidden && contains(item.hoverRect, pointer));
-      if (entry === hoverEntry) return;
+      if (entry === hoverEntry) { positionHoverProgress(); return; }
       endComparison();
-      if (entry) { hoverEntry = entry; hoverTimer = setTimeout(() => startComparison(entry), HOVER_DELAY); }
+      if (entry) { hoverEntry = entry; showHoverProgress(); hoverTimer = setTimeout(() => startComparison(entry), HOVER_DELAY); }
     }
     function onPointerDown(event) { if (!comparison?.contains(event.target)) endComparison(); }
     function onPointerOut(event) { if (!event.relatedTarget) endComparison(); }
