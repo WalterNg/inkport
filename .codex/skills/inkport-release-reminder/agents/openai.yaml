@@ -1,0 +1,4 @@
+interface:
+  display_name: "Nhắc phát hành InkPort"
+  short_description: "Nhắc push master và tag đúng phiên bản InkPort"
+  default_prompt: "Dùng $inkport-release-reminder để kiểm tra và nhắc tôi lệnh push master, tạo và push tag phù hợp."
