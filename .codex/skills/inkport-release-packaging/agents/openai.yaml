@@ -1,0 +1,4 @@
+interface:
+  display_name: "Đóng gói thư mục release InkPort"
+  short_description: "Đóng gói và luôn tạo thư mục dist/releases/vX.Y.Z"
+  default_prompt: "Dùng $inkport-release-packaging để đóng gói InkPort và gom toàn bộ file vào thư mục dist/releases/vX.Y.Z mới."
