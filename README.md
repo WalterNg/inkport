@@ -9,9 +9,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/WalterNg/inkport/releases/latest/download/InkPort-Windows-x64.exe"><img src="https://img.shields.io/badge/Tải_cho-Windows_x64-214B3C?style=for-the-badge" alt="Tải cho Windows x64"></a>
-  <a href="https://github.com/WalterNg/inkport/releases/latest/download/InkPort-macOS-arm64.dmg"><img src="https://img.shields.io/badge/Tải_cho-Mac_Apple_Silicon-214B3C?style=for-the-badge" alt="Tải cho Mac Apple Silicon"></a>
-  <a href="https://github.com/WalterNg/inkport/releases/latest/download/InkPort-extension.zip"><img src="https://img.shields.io/badge/Tải-Chrome_extension-A43E35?style=for-the-badge" alt="Tải extension Chrome"></a>
+  <a href="https://github.com/WalterNg/inkport/releases/latest/download/InkPort-Windows-x64.zip"><img src="https://img.shields.io/badge/Tải_cho-Windows_x64-214B3C?style=for-the-badge" alt="Tải gói Windows x64 kèm extension"></a>
+  <a href="https://github.com/WalterNg/inkport/releases/latest/download/InkPort-macOS-arm64.zip"><img src="https://img.shields.io/badge/Tải_cho-Mac_Apple_Silicon-214B3C?style=for-the-badge" alt="Tải gói Mac Apple Silicon kèm extension"></a>
+</p>
+
+<p align="center">
+  <sub>Mỗi gói đã kèm bộ cài và extension Chrome. Tải một file, giải nén một lần.</sub>
 </p>
 
 <p align="center">
@@ -48,23 +51,22 @@ InkPort giúp bạn dịch truyện Trung–Việt mà bớt phải chuyển tab
 
 ## Tải bản dùng thử
 
-Bạn cần tải **2 phần**: ứng dụng InkPort cho máy tính và extension cho Chrome.
+Bạn chỉ cần tải **1 gói ZIP** đúng với máy của mình. Trong gói đã có bộ cài InkPort, thư mục `chrome-extension` và file hướng dẫn `HUONG-DAN.txt`.
 
-1. Bấm **Tải cho Windows** hoặc **Tải cho Mac Apple Silicon** ở đầu trang, đúng với máy của bạn. File bộ cài sẽ được tải trực tiếp.
-2. Bấm thêm **Tải Chrome extension** để tải file `InkPort-extension.zip`.
-3. Mở thư mục **Downloads / Tải xuống** trên máy và làm tiếp phần [Cài đặt và kết nối](#cài-đặt-và-kết-nối).
+1. Bấm **Tải cho Windows** hoặc **Tải cho Mac Apple Silicon** ở đầu trang để tải gói ZIP tương ứng.
+2. Trong **Downloads / Tải xuống**, giải nén gói vừa tải. Trên Windows, bấm chuột phải vào ZIP và chọn **Extract All / Giải nén tất cả**; trên Mac, bấm đúp vào ZIP.
+3. Mở thư mục đã giải nén: chạy bộ cài `.exe` hoặc `.dmg`, rồi dùng thư mục `chrome-extension` để cài tiện ích theo phần [Cài đặt và kết nối](#cài-đặt-và-kết-nối). Extension đã được giải nén sẵn, không cần tải thêm hay giải nén lần nữa.
 
-| Thiết bị | File cần tải |
+| Thiết bị | Gói tải đã kèm extension |
 | --- | --- |
-| Windows x64 | [InkPort-Windows-x64.exe](https://github.com/WalterNg/inkport/releases/latest/download/InkPort-Windows-x64.exe) |
-| macOS Apple Silicon — M1, M2, M3… | [InkPort-macOS-arm64.dmg](https://github.com/WalterNg/inkport/releases/latest/download/InkPort-macOS-arm64.dmg) |
-| Extension Chrome — cần cho cả Windows và macOS | [InkPort-extension.zip](https://github.com/WalterNg/inkport/releases/latest/download/InkPort-extension.zip) |
+| Windows x64 | [InkPort-Windows-x64.zip](https://github.com/WalterNg/inkport/releases/latest/download/InkPort-Windows-x64.zip) |
+| macOS Apple Silicon — M1, M2, M3… | [InkPort-macOS-arm64.zip](https://github.com/WalterNg/inkport/releases/latest/download/InkPort-macOS-arm64.zip) |
 
 macOS chỉ hỗ trợ **Apple Silicon (M1 trở lên)**. Bạn có thể kiểm tra chip trong **Apple → About This Mac / Giới thiệu về máy Mac này**. Mac Intel không được hỗ trợ.
 
 Các nút luôn trỏ tới bản phát hành mới nhất; không cần đăng nhập GitHub hoặc tải qua Actions. Bạn cũng có thể mở [tất cả bản phát hành](https://github.com/WalterNg/inkport/releases) để tải phiên bản cụ thể và file checksum `SHA256SUMS.txt`.
 
-Nếu nút tải báo **Not Found**, hãy kiểm tra mục Releases: bản phát hành đầu tiên có thể chưa hoàn tất. Các nút chỉ hoạt động sau khi có một Release được công bố kèm đủ bộ cài.
+Nếu nút tải báo **Not Found**, hãy kiểm tra mục Releases: bản phát hành có gói ZIP mới có thể chưa hoàn tất. Các nút chỉ hoạt động sau khi Release mới được công bố kèm các gói tải này.
 
 Bạn không cần cài Node.js, npm hoặc dùng Terminal. Nút **Code → Download ZIP** tải mã nguồn, không phải bộ cài ứng dụng.
 
@@ -76,13 +78,13 @@ Bạn không cần cài Node.js, npm hoặc dùng Terminal. Nút **Code → Down
 
 **Windows:**
 
-1. Mở thư mục **Downloads / Tải xuống**, bấm đúp vào bộ cài InkPort có đuôi `.exe`.
+1. Trong thư mục vừa giải nén từ gói Windows, bấm đúp vào `InkPort-Windows-x64.exe`.
 2. Làm theo hướng dẫn trong cửa sổ cài đặt và đợi cài xong.
 3. Mở **InkPort** từ menu **Start** hoặc chọn mở ứng dụng ở bước cuối của bộ cài.
 
 **macOS:**
 
-1. Mở file `.dmg` đã tải đúng loại chip của máy.
+1. Trong thư mục vừa giải nén từ gói Mac, mở `InkPort-macOS-arm64.dmg`.
 2. Kéo biểu tượng **InkPort** vào thư mục **Applications** trong cửa sổ vừa mở.
 3. Mở **Applications**, rồi mở **InkPort**. Nếu macOS chặn mở, kiểm tra thông báo trong **System Settings → Privacy & Security**.
 
@@ -100,11 +102,11 @@ Bạn không cần nhập mật khẩu ChatGPT trực tiếp vào InkPort hoặc
 
 ### 3. Cài extension Chrome
 
-1. Tìm file `InkPort-extension.zip` đã tải và giải nén vào một thư mục bạn sẽ giữ lại.
+1. Tìm thư mục `chrome-extension` trong gói đã giải nén và giữ thư mục này ở một vị trí cố định trên máy. Bạn không cần tải thêm ZIP extension.
 2. Trong Chrome, mở `chrome://extensions`.
 3. Bật **Developer mode / Chế độ dành cho nhà phát triển**.
 4. Bấm **Load unpacked / Tải tiện ích đã giải nén**.
-5. Chọn thư mục extension đã giải nén, có file `manifest.json` ngay bên trong; không chọn file ZIP. Nếu chưa thấy `manifest.json`, mở tiếp thư mục con cho tới khi thấy file này rồi chọn thư mục chứa nó.
+5. Chọn đúng thư mục `chrome-extension` có file `manifest.json` ngay bên trong; không chọn file ZIP hoặc thư mục ngoài chứa bộ cài.
 6. Ghim InkPort lên thanh công cụ để tiện mở khi đọc truyện.
 
 Extension hiện chưa có trên Chrome Web Store. Cần Chrome 124 trở lên.

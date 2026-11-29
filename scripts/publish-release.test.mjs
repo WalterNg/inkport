@@ -104,7 +104,7 @@ test('Tạo draft, upload đủ file rồi mới công bố bản đầu tiên v
   assert.ok(patch(f.calls).includes('tag_name=v0.2.0'));
   assert.ok(f.calls.some(args => args[0] === 'api' && args[1] === 'repos/WalterNg/inkport/releases/42'));
   assert.equal(f.calls.some(args => args.some(arg => arg.includes('/releases/tags/'))), false);
-  assert.ok((await readFile(join(f.directory, 'SHA256SUMS.txt'), 'utf8')).includes('InkPort-extension.zip'));
+  assert.ok((await readFile(join(f.directory, 'SHA256SUMS.txt'), 'utf8')).includes('InkPort-Windows-x64.zip'));
 });
 
 test('Khôi phục draft upload dở và bỏ trạng thái prerelease', async t => {
@@ -241,7 +241,7 @@ test('Upload lỗi hoặc server thiếu file thì không công bố', async t =
 test('Thiếu build, tag nhánh hoặc lỗi API không dẫn tới tạo Release', async t => {
   const missing = await fixture(t);
   await rm(join(missing.directory, downloadNames[0]));
-  await assert.rejects(missing.publish(), /đúng 3 file/);
+  await assert.rejects(missing.publish(), /đúng 2 gói ZIP/);
   assert.equal(missing.calls.length, 0);
   const branch = await fixture(t);
   await assert.rejects(branch.publish({ tag: 'main' }), /Tag phải/);

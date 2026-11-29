@@ -48,11 +48,12 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - run: node scripts/verify-release.mjs
-      - run: node scripts/release-assets.mjs prepare ${{ matrix.target }} ${{ matrix.arch }}
+      - name: Bundle installer and unpacked Chrome extension
+        run: node scripts/release-assets.mjs prepare ${{ matrix.target }} ${{ matrix.arch }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-${{ matrix.target }}-${{ matrix.arch }}
-          path: dist/downloads/*
+          path: dist/downloads/*.zip
           if-no-files-found: error
           retention-days: 7
 
@@ -82,7 +83,7 @@ jobs:
           pattern: release-*
           merge-multiple: true
           path: dist/downloads
-      - name: Verify downloads and generate checksums
+      - name: Verify bundles and generate checksums
         run: |
           node scripts/release-assets.mjs tag
           node scripts/release-assets.mjs verify

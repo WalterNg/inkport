@@ -1,19 +1,58 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, writeFile, readdir, rm, copyFile } from 'node:fs/promises';
+import { createWriteStream, rmSync } from 'node:fs';
+import { mkdtemp, mkdir, readFile, writeFile, readdir, rm, copyFile, rename, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createHash } from 'node:crypto';
+import { pipeline } from 'node:stream/promises';
+import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+import yauzl from 'yauzl';
+import yazl from 'yazl';
 import { downloadNames, prepareDownloads, validateTag, verifyDownloads } from './release-assets.mjs';
+import { verifyDownloadBundle } from './download-bundles.mjs';
+import { extensionFiles } from './release-files.mjs';
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'inkport-release-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, 'dist/releases'), { recursive: true });
-  await mkdir(join(root, 'apps/extension'), { recursive: true });
   await writeFile(join(root, 'package.json'), JSON.stringify({ version: '0.2.0' }));
-  await writeFile(join(root, 'apps/extension/manifest.json'), JSON.stringify({ version: '0.1.3' }));
+  for (const file of extensionFiles) {
+    const path = join(root, 'apps/extension', file);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, file === 'manifest.json' ? JSON.stringify({ version: '0.1.3', manifest_version: 3 }) : `fixture: ${file}`);
+  }
   return root;
+}
+
+async function readZip(path) {
+  const zip = await new Promise((resolve, reject) => yauzl.open(path, { lazyEntries: true },
+    (error, result) => error ? reject(error) : resolve(result)));
+  const files = new Map();
+  await new Promise((resolve, reject) => {
+    zip.on('error', reject);
+    zip.on('end', resolve);
+    zip.on('entry', entry => zip.openReadStream(entry, async (error, stream) => {
+      if (error) { reject(error); return; }
+      try {
+        const chunks = [];
+        for await (const chunk of stream) chunks.push(chunk);
+        files.set(entry.fileName, Buffer.concat(chunks));
+        zip.readEntry();
+      } catch (e) { zip.close(); reject(e); }
+    }));
+    zip.readEntry();
+  });
+  return files;
+}
+
+async function writeZip(path, entries) {
+  const zip = new yazl.ZipFile();
+  for (const [name, bytes] of entries) zip.addBuffer(bytes, name);
+  zip.end();
+  await pipeline(zip.outputStream, createWriteStream(path));
 }
 
 test('Chặn tag sai phiên bản, prerelease và tên tag không hợp lệ', () => {
@@ -22,23 +61,27 @@ test('Chặn tag sai phiên bản, prerelease và tên tag không hợp lệ', (
     assert.throws(() => validateTag(tag, '0.2.0'));
 });
 
-test('Gộp hai bản build thành đúng ba file cố định; bỏ gói cũ và giữ nguyên byte', async t => {
+test('Hai ZIP chứa đúng bộ cài, extension đã giải nén và hướng dẫn; checksum khớp', async t => {
   const root = await fixture(t), merged = join(root, 'merged');
   await mkdir(merged);
-  await writeFile(join(root, 'dist/releases/InkPort-extension-0.1.3.zip'), 'extension');
   await writeFile(join(root, 'dist/releases/InkPort-0.1.0-win-x64-unsigned.exe'), 'old-version');
-  for (const [target, arch, suffix] of [['mac', 'arm64', 'dmg'], ['win', 'x64', 'exe']]) {
-    const content = `${target}-${arch}`;
+  await writeFile(join(root, 'apps/extension/.env'), 'private-extra-file');
+  for (const [target, arch, suffix, installer] of [
+    ['mac', 'arm64', 'dmg', 'InkPort-macOS-arm64.dmg'], ['win', 'x64', 'exe', 'InkPort-Windows-x64.exe'],
+  ]) {
+    const content = Buffer.from(`installer-${target}-${arch}`);
     await writeFile(join(root, 'dist/releases', `InkPort-0.2.0-${target}-${arch}-unsigned.${suffix}`), content);
     const names = await prepareDownloads(root, target, arch);
-    assert.equal(names.length, arch === 'arm64' ? 2 : 1);
-    assert.equal(await readFile(join(root, 'dist/downloads', names[0]), 'utf8'), content);
+    assert.equal(names.length, 1);
+    const files = await readZip(join(root, 'dist/downloads', names[0]));
+    assert.deepEqual([...files.keys()].sort(), [installer, 'HUONG-DAN.txt', ...extensionFiles.map(file => `chrome-extension/${file}`)].sort());
+    assert.deepEqual(files.get(installer), content);
+    assert.match(files.get('HUONG-DAN.txt').toString(), /Load unpacked, chọn thư mục chrome-extension/);
+    assert.match(files.get('HUONG-DAN.txt').toString(), /Chrome 124 trở lên/);
+    for (const file of extensionFiles) assert.deepEqual(files.get(`chrome-extension/${file}`), await readFile(join(root, 'apps/extension', file)));
     for (const name of names) await copyFile(join(root, 'dist/downloads', name), join(merged, name));
   }
-  assert.deepEqual((await readdir(merged)).sort(), [
-    'InkPort-Windows-x64.exe', 'InkPort-macOS-arm64.dmg', 'InkPort-extension.zip',
-  ].sort());
-  assert.equal(await readFile(join(merged, 'InkPort-extension.zip'), 'utf8'), 'extension');
+  assert.deepEqual((await readdir(merged)).sort(), ['InkPort-Windows-x64.zip', 'InkPort-macOS-arm64.zip'].sort());
   await verifyDownloads(merged);
   const sums = await readFile(join(merged, 'SHA256SUMS.txt'), 'utf8');
   for (const name of downloadNames) {
@@ -49,29 +92,117 @@ test('Gộp hai bản build thành đúng ba file cố định; bỏ gói cũ v�
   assert.equal(await readFile(join(merged, 'SHA256SUMS.txt'), 'utf8'), sums);
 });
 
-test('Thiếu gói mới không được lấy gói cũ thay thế; input sai hoặc file rỗng bị chặn', async t => {
+test('Bước tag và import publisher không phụ thuộc thư viện ZIP trước npm ci', async t => {
+  const root = await fixture(t), scripts = join(root, 'scripts');
+  await mkdir(scripts);
+  for (const file of ['release-assets.mjs', 'publish-release.mjs'])
+    await copyFile(new URL(`./${file}`, import.meta.url), join(scripts, file));
+  const tag = spawnSync(process.execPath, [join(scripts, 'release-assets.mjs'), 'tag'],
+    { encoding: 'utf8', env: { ...process.env, RELEASE_TAG: 'v0.2.0' } });
+  assert.equal(tag.status, 0, tag.stderr);
+  const publisher = spawnSync(process.execPath, ['--input-type=module', '-e',
+    `await import(${JSON.stringify(pathToFileURL(join(scripts, 'publish-release.mjs')).href)});`], { encoding: 'utf8' });
+  assert.equal(publisher.status, 0, publisher.stderr);
+});
+
+function changeCentralEntry(buffer, name, change) {
+  const bytes = Buffer.from(buffer), end = bytes.lastIndexOf(Buffer.from('504b0506', 'hex'));
+  let offset = bytes.readUInt32LE(end + 16);
+  for (let index = 0; index < bytes.readUInt16LE(end + 10); index++) {
+    assert.equal(bytes.readUInt32LE(offset), 0x02014b50);
+    const nameLength = bytes.readUInt16LE(offset + 28);
+    if (bytes.subarray(offset + 46, offset + 46 + nameLength).toString() === name) {
+      change(bytes, offset);
+      return bytes;
+    }
+    offset += 46 + nameLength + bytes.readUInt16LE(offset + 30) + bytes.readUInt16LE(offset + 32);
+  }
+  assert.fail(`Không thấy entry ${name}`);
+}
+
+test('ZIP sai CRC hoặc đánh dấu file thành FIFO/thư mục bị chặn', async t => {
+  const root = await fixture(t);
+  await writeFile(join(root, 'dist/releases/InkPort-0.2.0-win-x64-unsigned.exe'), 'installer');
+  const [name] = await prepareDownloads(root, 'win', 'x64');
+  const original = await readFile(join(root, 'dist/downloads', name));
+  const mutations = [
+    (bytes, offset) => bytes.writeUInt32LE((bytes.readUInt32LE(offset + 16) ^ 0xffffffff) >>> 0, offset + 16),
+    (bytes, offset) => bytes.writeUInt32LE((0o010644 * 65536) >>> 0, offset + 38),
+    (bytes, offset) => bytes.writeUInt32LE((bytes.readUInt32LE(offset + 38) | 0x10) >>> 0, offset + 38),
+  ];
+  for (const [index, mutate] of mutations.entries()) {
+    const path = join(root, `bad-header-${index}.zip`);
+    await writeFile(path, changeCentralEntry(original, 'InkPort-Windows-x64.exe', mutate));
+    await assert.rejects(verifyDownloadBundle(path, root, 'win', 'x64'), /CRC|không phải file thường/);
+  }
+});
+
+test('Không đóng gói file qua thư mục nguồn symlink', async t => {
+  const root = await fixture(t);
+  await writeFile(join(root, 'dist/releases/InkPort-0.2.0-win-x64-unsigned.exe'), 'installer');
+  const assets = join(root, 'apps/extension/assets'), elsewhere = join(root, 'elsewhere');
+  await rename(assets, elsewhere);
+  await symlink(elsewhere, assets, 'junction');
+  await assert.rejects(prepareDownloads(root, 'win', 'x64'), /symlink/);
+});
+
+test('Lỗi nguồn sau preflight được reject và dọn ZIP tạm, không uncaught exception', async t => {
+  const root = await fixture(t), installer = join(root, 'dist/releases/InkPort-0.2.0-win-x64-unsigned.exe');
+  await writeFile(installer, 'installer');
+  const original = yazl.ZipFile.prototype.addFile;
+  try {
+    yazl.ZipFile.prototype.addFile = function(path, name, options) {
+      if (path === installer) rmSync(installer);
+      return original.call(this, path, name, options);
+    };
+    await assert.rejects(prepareDownloads(root, 'win', 'x64'), /ENOENT/);
+    assert.deepEqual(await readdir(join(root, 'dist/downloads')), []);
+  } finally { yazl.ZipFile.prototype.addFile = original; }
+});
+
+test('Thiếu bộ cài mới, extension thiếu, nguồn rỗng hoặc kiến trúc sai đều bị chặn', async t => {
   const root = await fixture(t);
   await writeFile(join(root, 'dist/releases/InkPort-0.1.0-win-x64-unsigned.exe'), 'old');
   await assert.rejects(prepareDownloads(root, 'win', 'x64'), /ENOENT/);
   await assert.rejects(prepareDownloads(root, 'win', 'arm64'), /Chỉ hỗ trợ/);
   await assert.rejects(prepareDownloads(root, 'mac', 'x64'), /Chỉ hỗ trợ/);
   await assert.rejects(prepareDownloads(root, '../', 'x64'), /Chỉ hỗ trợ/);
-  await writeFile(join(root, 'dist/releases/InkPort-0.2.0-win-x64-unsigned.exe'), '');
+  const installer = join(root, 'dist/releases/InkPort-0.2.0-win-x64-unsigned.exe');
+  await writeFile(installer, '');
   await assert.rejects(prepareDownloads(root, 'win', 'x64'), /rỗng/);
+  await writeFile(installer, 'installer');
+  await rm(join(root, 'apps/extension/manifest.json'));
+  await assert.rejects(prepareDownloads(root, 'win', 'x64'), /ENOENT/);
 });
 
-test('Chặn phát hành thiếu nền tảng, có file ngoài danh sách hoặc bộ cài rỗng', async t => {
+test('ZIP thiếu file, có file lạ, trùng file hoặc sai byte không vượt kiểm tra', async t => {
+  const root = await fixture(t);
+  await writeFile(join(root, 'dist/releases/InkPort-0.2.0-win-x64-unsigned.exe'), 'installer');
+  const [name] = await prepareDownloads(root, 'win', 'x64');
+  const files = await readZip(join(root, 'dist/downloads', name));
+  const entries = [...files];
+  const variants = [
+    entries.filter(([path]) => path !== 'chrome-extension/manifest.json'),
+    [...entries, ['connection.json', Buffer.from('private')]],
+    [...entries, entries.find(([path]) => path === 'chrome-extension/manifest.json')],
+    entries.map(([path, bytes]) => [path, path.endsWith('.exe') ? Buffer.alloc(bytes.length, 120) : bytes]),
+  ];
+  for (const [index, variant] of variants.entries()) {
+    const path = join(root, `invalid-${index}.zip`);
+    await writeZip(path, variant);
+    await assert.rejects(verifyDownloadBundle(path, root, 'win', 'x64'), /thiếu|allowlist|khác source/);
+  }
+});
+
+test('Chặn phát hành thiếu ZIP, có file rời cũ hoặc ZIP rỗng', async t => {
   const root = await fixture(t), output = join(root, 'dist/downloads');
   await mkdir(output);
-  for (const name of downloadNames.slice(1)) await writeFile(join(output, name), 'data');
-  await assert.rejects(verifyDownloads(output), /đúng 3 file/);
-  await writeFile(join(output, downloadNames[0]), 'data');
-  await writeFile(join(output, 'connection.json'), 'private');
-  await assert.rejects(verifyDownloads(output), /đúng 3 file/);
-  await rm(join(output, 'connection.json'));
-  await writeFile(join(output, 'InkPort-macOS-x64.dmg'), 'legacy-intel');
-  await assert.rejects(verifyDownloads(output), /đúng 3 file/);
-  await rm(join(output, 'InkPort-macOS-x64.dmg'));
+  await writeFile(join(output, downloadNames[1]), 'fixture');
+  await assert.rejects(verifyDownloads(output), /đúng 2 gói ZIP/);
+  await writeFile(join(output, downloadNames[0]), 'fixture');
+  await writeFile(join(output, 'InkPort-extension.zip'), 'legacy');
+  await assert.rejects(verifyDownloads(output), /đúng 2 gói ZIP/);
+  await rm(join(output, 'InkPort-extension.zip'));
   await writeFile(join(output, downloadNames[0]), '');
   await assert.rejects(verifyDownloads(output), /rỗng/);
   assert.equal((await readdir(output)).includes('SHA256SUMS.txt'), false);
