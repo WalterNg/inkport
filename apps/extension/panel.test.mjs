@@ -78,7 +78,7 @@ test('Trạng thái ở trên hàng nút; copy dạng icon nằm trong từng ô
   }
   assert.equal(s.$('region').textContent, `${s.$('source').value.length} ký tự`);
   assert.equal(s.$('region-notice'), null);
-  assert.equal(s.$('notice').textContent, 'Sẵn sàng dịch.');
+  assert.equal(s.$('notice').textContent, '');
   for (const id of ['series', 'save', 'prompt', 'edit-region']) assert.equal(s.$(id), null);
   assert.equal(s.$('template-new'), null);
   assert.equal(s.$('templates-heading').textContent, 'Prompt của bạn');
@@ -542,4 +542,44 @@ test('Chương div/BR không bị hủy dịch vì widget cùng cấp đổi nod
 test('leaving overlay reading mode clears visible page overlay before hiding controls', () => {
   const s=setup({production:true}); s.$('reading-mode').value='overlay'; s.$('reading-mode').onchange(); assert.equal(s.$('overlay-controls').hidden,false);
   s.$('reading-mode').value='text'; s.$('reading-mode').onchange(); assert.equal(s.$('overlay-controls').hidden,true); assert.ok(s.messages.some(message=>message.type==='overlayClear')); s.mounted.close();
+});
+
+test('dịch trực tiếp thu gọn, thanh có Dịch/Hủy và tiến độ; chuyển văn bản mở bảng', () => {
+  const s=setup({production:true});
+  s.$('reading-mode').value='overlay';s.$('reading-mode').onchange();
+  const main=s.mounted.host.shadowRoot.querySelector('main');
+  assert.equal(main.hidden,true);assert.equal(s.$('quick-translate').hidden,false);
+  assert.equal(s.$('quick-translate').disabled,false);
+  s.$('quick-translate').click();assert.equal(s.messages.some(m=>m.type==='translate'),false);
+  s.$('quick-translate').onclick({isTrusted:true});
+  const request=s.messages.find(m=>m.type==='translate');assert.equal(request.input.mode,'overlay');assert.equal(request.input.model,'test');
+  assert.equal(s.$('quick-translate').textContent,'Hủy');assert.equal(s.$('reading-mode').disabled,true);
+  s.receive({type:'paragraph',requestId:request.requestId,paragraph:{runs:[{text:'Bản dịch'}]},count:1,total:3});
+  assert.match(s.$('compact-status').textContent,/1\/3/);
+  s.$('quick-translate').click();assert.ok(s.messages.some(m=>m.type==='cancel'));
+  assert.equal(s.$('quick-translate').disabled,true);
+  s.receive({type:'done',requestId:request.requestId});assert.equal(s.$('quick-translate').textContent,'Dịch');
+  s.$('reading-mode').value='text';s.$('reading-mode').onchange();
+  assert.equal(main.hidden,false);assert.equal(s.$('quick-translate').hidden,true);
+  assert.equal(s.$('output').value,'Bản dịch');assert.equal(s.$('model').value,'test');s.mounted.close();
+});
+
+test('mở rộng từ thanh dịch trực tiếp cho chỉnh cấu hình và giữ chế độ khi thu lại', () => {
+  const s=setup({production:true});s.$('reading-mode').value='overlay';s.$('reading-mode').onchange();
+  s.$('collapse').click();assert.equal(s.$('collapse').getAttribute('aria-expanded'),'true');
+  s.$('collapse').click();assert.equal(s.$('reading-mode').value,'overlay');assert.equal(s.$('quick-translate').hidden,false);
+  assert.deepEqual(s.messages.filter(m=>m.type==='layout').map(m=>m.collapsed),[true,false,true]);s.mounted.close();
+});
+
+test('thanh ba chế độ chọn bằng biểu tượng, khóa khi dịch và truyện tranh chưa hoạt động', () => {
+  const s=setup({production:true});
+  assert.equal(s.$('mode-text').getAttribute('aria-pressed'),'true');
+  s.$('mode-comic').click();assert.equal(s.$('reading-mode').value,'text');
+  s.$('mode-overlay').click();assert.equal(s.$('reading-mode').value,'overlay');
+  assert.equal(s.$('collapse').getAttribute('aria-expanded'),'false');
+  assert.equal(s.$('mode-overlay').getAttribute('aria-pressed'),'true');
+  s.$('quick-translate').onclick({isTrusted:true});assert.equal(s.$('mode-text').disabled,true);
+  s.$('mode-text').click();assert.equal(s.$('reading-mode').value,'overlay');
+  s.receive({type:'done'});s.$('mode-text').click();assert.equal(s.$('reading-mode').value,'text');
+  assert.equal(s.$('collapse').getAttribute('aria-expanded'),'true');assert.equal(s.$('mode-caption'),null);s.mounted.close();
 });

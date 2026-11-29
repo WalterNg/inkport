@@ -8,22 +8,44 @@
     const style = document.createElement('style'); style.textContent = `
       :host{color-scheme:light}*{box-sizing:border-box}
       .panel{font:14px/1.5 'Be Vietnam Pro',sans-serif;color:#172125;background:#F8F5EC;border:1px solid #8a9690;border-radius:16px;box-shadow:0 8px 36px #0004;width:min(448px,calc(100vw - 32px));max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);overflow:auto}
-      .panel.is-collapsed{max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);overflow:hidden}
-      header{display:flex;align-items:center;gap:10px;padding:10px 12px;background:#F8F5EC;position:sticky;top:0;z-index:1}
+      .panel.is-collapsed{max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);overflow:visible}
+      header{display:flex;align-items:center;gap:10px;padding:10px 12px;background:#F8F5EC;position:sticky;top:0;z-index:1;border-radius:15px 15px 0 0}
       .brand-icon{display:block;flex:none;width:44px;height:44px;object-fit:contain}
       .brand{flex:1;min-width:0}.brand-wordmark{display:inline-flex;align-items:center;gap:9px;white-space:nowrap;color:#214B3C;font:400 44px/1.1 'Zhi Mang Xing',cursive;letter-spacing:-1px}
       .brand-seal{display:inline-grid;place-items:center;flex:none;width:23px;height:27px;border-radius:4px 3px 5px 3px;background:#A43E35;color:#F8F5EC;font:400 23px/1 'Zhi Mang Xing',cursive;letter-spacing:0;transform:rotate(-5deg)}
       main{padding:14px}button,input,select,textarea{font:inherit}button{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:#eaf0e8;color:#163e2e;border:1px solid #b1bdb2;border-radius:8px;padding:8px 10px;cursor:pointer;line-height:1.3}
       button:hover:not(:disabled){background:#e9f1e8;border-color:#214B3C}button:disabled{opacity:.45;cursor:default}button.primary{background:#214B3C;color:white;border-color:#214B3C}button.primary:hover:not(:disabled){background:#163e2e}
       button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #214B3C;outline-offset:2px}
-      .icon{width:18px;height:18px;flex:none}.window-button{width:30px;height:32px;padding:0;flex:none;font-size:21px}
+      .icon{width:18px;height:18px;flex:none}.window-button{width:22px;height:26px;padding:0;flex:none;font-size:18px;border:0;background:transparent;border-radius:5px}.window-button:hover:not(:disabled){background:#214B3C0c}#close{color:#A43E35}#close:hover{background:#A43E3512}
       .reconnect-button{width:32px;height:32px;padding:6px;flex:none}
       .tabs{display:flex;gap:4px;background:#eff3ed;padding:4px;border-radius:10px;margin-bottom:10px}.tabs button{flex:1;border-color:transparent;background:transparent;padding:9px}.tabs button[aria-selected="true"]{background:#214B3C;color:white}
       .intro{display:flex;align-items:center;gap:7px;margin:0 0 14px}.intro .icon{width:16px;height:16px}
+      header{flex-wrap:nowrap;gap:8px}
+      header .brand-icon{width:36px;height:36px}header .brand-wordmark{font-size:34px;gap:4px}header .brand-seal{width:18px;height:22px;font-size:18px}
+      .mode-switch{display:flex;gap:2px;padding:3px;border:1px solid #c6d3c8;border-radius:10px;background:#eaf0e8;flex:none}
+      .mode-switch button{position:relative;width:30px;height:30px;padding:5px;border:0;border-radius:7px;background:transparent;color:#536c5e}
+      .mode-switch button[aria-pressed="true"]{background:#214B3C;color:#fff;box-shadow:0 1px 3px #17212520}
+      .mode-switch button[aria-pressed="true"]:hover{background:#163e2e}
+      .mode-switch button[aria-disabled="true"]{cursor:default}
+      .mode-switch button[aria-disabled="true"]>.icon{opacity:.35}
+      .mode-tooltip{position:absolute;top:calc(100% + 9px);left:50%;transform:translateX(-50%) translateY(-3px);z-index:5;padding:7px 10px;border-radius:7px;background:#214B3C;color:#fff;font:500 11px/1.4 'Be Vietnam Pro',sans-serif;white-space:nowrap;box-shadow:0 3px 10px #17212525;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .12s,transform .12s}
+      .mode-tooltip:before{content:"";position:absolute;bottom:100%;left:50%;margin-left:-4px;border:4px solid transparent;border-bottom-color:#214B3C}
+      .mode-switch button:hover .mode-tooltip,.mode-switch button:focus-visible .mode-tooltip{opacity:1;visibility:visible;transform:translateX(-50%) translateY(0)}
+      .quick-controls{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex:none;min-width:0}
+      #reading-mode{height:34px;margin:0;flex:1;min-width:0;width:auto;padding:6px 8px;border-color:#b1c5b5;background:#eff3ed;color:#214B3C;font-size:12px;font-weight:600;cursor:pointer}
+      #quick-translate{flex:none;padding:7px 12px;font-size:12px}
+      .panel.is-collapsed header{flex-wrap:nowrap;gap:6px;padding:10px;border-radius:15px}
+      .panel.is-overlay .brand-wordmark,.panel.is-collapsed .brand-wordmark{font-size:28px;gap:3px}.panel.is-overlay .brand-seal,.panel.is-collapsed .brand-seal{width:15px;height:18px;font-size:15px}.panel.is-collapsed .brand-icon{width:30px;height:30px}
+      .panel.is-collapsed .quick-controls{order:0;flex:1;gap:6px}
+      #compact-status{margin:0;padding:0 12px 8px;font-size:11px;line-height:1.5;color:#53615b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      #compact-status.error{color:#85301e}#compact-status:empty{display:none}
+      #overlay-controls{margin-top:12px;padding-top:12px;border-top:1px solid #d2ded3}#overlay-controls .row{margin:10px 0}
+      #overlay-opacity{height:6px;padding:0;border:0;margin:12px 0 16px;accent-color:#214B3C;background:transparent;cursor:pointer}
       .card{padding:14px;border:1px solid #dce2dc;border-radius:12px;box-shadow:0 2px 5px #17212508;margin:0 0 12px;background:#F8F5EC}
       .card-heading{display:flex;align-items:center;gap:8px;margin-bottom:12px}.card-heading>.icon{color:#214B3C;width:21px;height:21px}.card-heading h2{font-size:16px;line-height:1.4;margin:0;flex:1;min-width:0;letter-spacing:-.2px}.card-heading .muted{font-size:13px;font-weight:400;color:#53615b}
       label{display:block;font-size:12px;color:#53615b}.config-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start;margin-bottom:12px}.config-grid label{min-width:0}
       input,select{display:block;width:100%;min-width:0;padding:8px;border:1px solid #aeb8b3;border-radius:7px;background:white;color:#172125;margin-top:4px;font-size:12px;height:35px}
+      select{appearance:none;-webkit-appearance:none;padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2353615b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;background-size:16px}
       .config-grid{margin-bottom:8px}.config-grid .model-field{grid-column:auto}
       .more-prompts{display:flex;align-items:center;justify-content:flex-end;gap:5px;color:#214B3C;font-size:12px;text-underline-offset:3px;margin-top:8px}.more-prompts .icon{width:16px;height:16px}.more-prompts:focus-visible{outline:2px solid #214B3C;outline-offset:3px}
       #prompt-picker{position:relative;min-width:0}#prompt-tooltip{position:absolute;left:0;top:100%;margin-top:0;z-index:4;width:350px;max-width:calc(100vw - 90px);padding:12px;border:1px solid #b1bdb2;border-radius:8px;background:#F8F5EC;box-shadow:0 4px 18px #17212522;color:#172125;font-size:12px;overflow-wrap:anywhere}
@@ -43,7 +65,7 @@
       #translation-progress-label{margin:5px 0 0;font-size:11px;color:#53615b}.output-footer{margin:8px 0 0}
       .divider{display:flex;align-items:center;gap:10px;margin:16px 8px;color:#214B3C}.divider:before,.divider:after{content:"";height:1px;background:#dce2dc;flex:1}.divider span{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#eff3ed}
       [hidden]{display:none!important}
-      @media(max-width:380px){.tabs button{font-size:12px;white-space:nowrap}main{padding:10px}.card{padding:11px}.brand-wordmark{font-size:36px;gap:6px}.brand-seal{width:20px;height:23px;font-size:20px}.brand-icon{width:38px;height:38px}.config-grid{grid-template-columns:1fr 1fr}.config-grid .model-field{grid-column:auto}.actions{gap:6px}.actions button{padding:8px}.source-footer{align-items:flex-start}}
+      @media(max-width:380px){header,.panel.is-collapsed header{flex-wrap:wrap}.quick-controls,.panel.is-collapsed .quick-controls{order:2;flex-basis:100%}.tabs button{font-size:12px;white-space:nowrap}main{padding:10px}.card{padding:11px}.brand-wordmark{font-size:36px;gap:6px}.brand-seal{width:20px;height:23px;font-size:20px}.brand-icon{width:38px;height:38px}.config-grid{grid-template-columns:1fr 1fr}.config-grid .model-field{grid-column:auto}.actions{gap:6px}.actions button{padding:8px}.source-footer{align-items:flex-start}}
     `; shadow.append(style);
     const panel = document.createElement('section'); panel.className = 'panel'; panel.setAttribute('aria-label', 'Inkport'); panel.setAttribute('role', 'dialog');
     const paths = {
@@ -58,6 +80,7 @@
       refresh: '<path d="M3 12a9 9 0 0 1 15.36-6.36L21 8M21 3v5h-5M21 12a9 9 0 0 1-15.36 6.36L3 16M3 21v-5h5"/>',
       arrowRight: '<path d="M4 12h16M13 5l7 7-7 7"/>',
       down: '<path d="M12 3v18M4 13l8 8 8-8"/>',
+      comic: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18M3 12h9M12 10h9"/>',
       info: '<circle cx="12" cy="12" r="10"/><path d="M12 11v6M12 7v1"/>',
     };
     const icon = name => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;
@@ -65,10 +88,27 @@
       <header>
         <img class="brand-icon" src="${assetBase}icons/icon-128.png" width="44" height="44" alt="">
         <div class="brand"><span class="brand-wordmark" aria-label="InkPort">InkPort<span class="brand-seal" aria-hidden="true">墨</span></span></div>
+        <div class="quick-controls">
+          <button id="quick-translate" class="primary" hidden disabled>Dịch</button>
+          <select id="reading-mode" aria-label="Chế độ" hidden><option value="overlay">Dịch trực tiếp</option><option value="text" selected>Dịch thành văn bản</option></select>
+          <div class="mode-switch" role="group" aria-label="Chế độ dịch">
+            <button id="mode-text" type="button" aria-label="Dịch văn bản" aria-describedby="mode-text-tooltip" aria-pressed="true">${icon('file')}<span id="mode-text-tooltip" class="mode-tooltip" role="tooltip">Dịch văn bản</span></button>
+            <button id="mode-overlay" type="button" aria-label="Dịch trực tiếp" aria-describedby="mode-overlay-tooltip" aria-pressed="false">${icon('layers')}<span id="mode-overlay-tooltip" class="mode-tooltip" role="tooltip">Dịch trực tiếp</span></button>
+            <button id="mode-comic" type="button" aria-label="Dịch truyện tranh · Sắp có" aria-describedby="mode-comic-tooltip" aria-disabled="true">${icon('comic')}<span id="mode-comic-tooltip" class="mode-tooltip" role="tooltip">Dịch truyện tranh · Sắp có</span></button>
+          </div>
+        </div>
         <button id="collapse" class="window-button" aria-label="Thu gọn" aria-expanded="true">−</button>
         <button id="close" class="window-button" aria-label="Đóng">×</button>
       </header>
+      <p id="compact-status" role="status" aria-live="polite" hidden></p>
       <main>
+        <section id="reading-mode-section" aria-label="Tùy chọn dịch trực tiếp">
+          <div id="overlay-controls" hidden>
+            <label for="overlay-opacity">Độ che nền</label><input id="overlay-opacity" type="range" min="20" max="100" value="94">
+            <div class="row"><button id="overlay-original" aria-pressed="false">Xem bản gốc</button><button id="overlay-off">Tắt lớp phủ</button></div>
+            <p class="note">Website có thể đọc phần bản dịch hiển thị trên trang.</p>
+          </div>
+        </section>
         <div class="tabs" role="tablist" aria-label="Chức năng Inkport">
           <button id="translation-tab" role="tab" aria-controls="translation-view" aria-selected="true">${icon('translate')} Dịch chương</button>
           <button id="settings-tab" role="tab" aria-controls="settings-view" aria-selected="false" tabindex="-1">${icon('settings')} Cài đặt</button>
@@ -105,12 +145,6 @@
           </section>
         </section>
         <div id="translation-controls">
-        <label>Cách đọc<select id="reading-mode"><option value="text">Ô văn bản</option><option value="overlay">Đọc trên trang · lớp phủ theo đoạn</option></select></label>
-        <div id="overlay-controls" hidden>
-          <label>Độ che nền<input id="overlay-opacity" type="range" min="20" max="100" value="94"></label>
-          <button id="overlay-original" aria-pressed="false">Xem bản gốc</button><button id="overlay-off">Tắt lớp phủ</button>
-          <p class="note">Bản dịch được đặt trong DOM của trang; website có thể đọc bản dịch. Lớp phủ có thể không khớp mọi bố cục.</p>
-        </div>
         <div id="notice" class="notice" role="status" aria-live="polite"></div>
         <div id="actions" class="row actions"><button id="translate" class="primary" disabled>${icon('play')} Dịch</button><button id="cancel" disabled>${icon('cancel')} Hủy</button></div>
         <div id="translation-progress-wrap" hidden><progress id="translation-progress" max="1" value="0" aria-label="Tiến trình dịch" aria-describedby="translation-progress-label"></progress><p id="translation-progress-label" role="status" aria-live="polite"></p></div>
@@ -131,7 +165,7 @@
     const pendingSaves = new Map();
     const selectedPrompt = () => Object.hasOwn(prompts, $('saved').value) ? { name: $('saved').value, text: prompts[$('saved').value] } : { name: defaultPrompt.name, text: prompts[defaultPrompt.name] };
     const send = (type, data = {}) => { const requestId = String(++request); transport.send({ type, requestId, ...data }); return requestId; };
-    function notice(text, error = false, target = 'notice') { $(target).textContent = text; $(target).className = error ? 'notice error' : 'notice'; }
+    function notice(text, error = false, target = 'notice') { $(target).textContent = text; $(target).className = error ? 'notice error' : 'notice'; if (target === 'notice') { $('compact-status').textContent = text; $('compact-status').className = error ? 'error' : ''; } }
     function outputCount() { $('output-count').textContent = `${Array.from($('output').value).length} ký tự`; }
     $('output').oninput = outputCount;
     let progressStatus = 'idle';
@@ -148,8 +182,8 @@
         completed: 'Dịch hoàn tất.', canceled: 'Đã hủy · Bản dịch chưa hoàn tất.', error: 'Dịch bị gián đoạn · Giữ bản nháp.'
       }[status];
     }
-    function controls() { $('template-create').disabled = !promptsReady || pendingSaves.size > 0; $('translate').disabled = busy || !connected || !promptsReady || !regionState.valid || !$('model').value; $('cancel').disabled = !busy; for (const id of ['model','reload','reading-mode']) $(id).disabled = busy; }
-    function readyNotice() { if (checking && connected && modelsReady && !connectionError && !busy) { checking = false; notice('Sẵn sàng dịch.'); } }
+    function controls() { $('template-create').disabled = !promptsReady || pendingSaves.size > 0; $('translate').disabled = busy || !connected || !promptsReady || !regionState.valid || !$('model').value; $('cancel').disabled = !busy; $('quick-translate').disabled = busy ? canceled : $('translate').disabled; $('quick-translate').innerHTML = icon(busy ? 'cancel' : 'play') + '<span>' + (busy ? (canceled ? 'Đang hủy…' : 'Hủy') : 'Dịch') + '</span>'; for (const id of ['mode-text','mode-overlay']) $(id).disabled = busy; for (const id of ['model','reload','reading-mode']) $(id).disabled = busy; }
+    function readyNotice() { if (checking && connected && modelsReady && !connectionError && !busy) { checking = false; notice(''); } }
     function regionEvent(event) {
       regionState = event; $('source').value = event.text || ''; $('region').textContent = `${(event.text || '').length} ký tự`;
       if (busy && !event.valid) { canceled = true; progress('canceled'); send('cancel'); }
@@ -199,7 +233,16 @@
       $('overlay-original').setAttribute('aria-pressed', String(showingOriginal));
       $('overlay-original').textContent = showingOriginal ? 'Xem bản dịch' : 'Xem bản gốc';
     }
-    $('reading-mode').onchange = () => { $('overlay-controls').hidden = $('reading-mode').value !== 'overlay'; if ($('reading-mode').value !== 'overlay') { if (production) send('overlayClear'); else region.overlayEvent?.({type:'overlayClear'}); } };
+    $('reading-mode').onchange = () => {
+      const overlay = $('reading-mode').value === 'overlay';
+      panel.classList.toggle('is-overlay', overlay);
+      $('mode-text').setAttribute('aria-pressed', String(!overlay)); $('mode-overlay').setAttribute('aria-pressed', String(overlay));
+      $('overlay-controls').hidden = !overlay;
+      $('quick-translate').hidden = !overlay;
+      showTab(false); setCollapsed(overlay);
+      if (!overlay) { if (production) send('overlayClear'); else region.overlayEvent?.({type:'overlayClear'}); }
+    };
+    for (const mode of ['text','overlay']) $('mode-' + mode).onclick = () => { if (busy) return; $('reading-mode').value = mode; $('reading-mode').onchange(); };
     $('overlay-opacity').oninput = overlaySettings;
     $('overlay-original').onclick = () => { showingOriginal = !showingOriginal; overlaySettings(); };
     $('overlay-off').onclick = () => { if (production) send('overlayClear'); else region.overlayEvent?.({type: 'overlayClear'}); };
@@ -227,6 +270,7 @@
     $('copy-source').onclick = copyText('source', 'bản gốc');
     $('copy').onclick = copyText('output', 'bản dịch');
     function showTab(settings, focus = false) {
+      $('reading-mode-section').hidden = settings;
       for (const [id, active] of [['translation-tab', !settings], ['settings-tab', settings]]) {
         $(id).setAttribute('aria-selected', String(active)); $(id).tabIndex = active ? 0 : -1;
         if (active && focus) $(id).focus();
@@ -245,14 +289,16 @@
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
       event.preventDefault(); showTab(event.key === 'End' || (event.key !== 'Home' && id === 'translation-tab'), true);
     };
-    $('collapse').onclick = () => { const main = panel.querySelector('main'); main.hidden = !main.hidden; panel.classList.toggle('is-collapsed', main.hidden); $('collapse').textContent = main.hidden ? '+' : '−'; $('collapse').setAttribute('aria-expanded', String(!main.hidden)); $('collapse').setAttribute('aria-label', main.hidden ? 'Mở rộng' : 'Thu gọn'); if (production) send('layout', { collapsed: main.hidden }); };
+    function setCollapsed(collapsed) { const main = panel.querySelector('main'); main.hidden = collapsed; panel.classList.toggle('is-collapsed', main.hidden); $('collapse').textContent = main.hidden ? '+' : '−'; $('collapse').setAttribute('aria-expanded', String(!main.hidden)); $('collapse').setAttribute('aria-label', main.hidden ? 'Mở rộng' : 'Thu gọn'); $('compact-status').hidden = !main.hidden || $('reading-mode').value !== 'overlay'; if (production) send('layout', { collapsed: main.hidden }); }
+    $('collapse').onclick = () => setCollapsed(!panel.querySelector('main').hidden);
+    $('quick-translate').onclick = event => { if (busy) $('cancel').onclick(event); else $('translate').onclick(event); };
     function close() { if (closed) return; closed = true; send('cancel'); transport.close(); clearInterval(heartbeat); region.close(); window.removeEventListener('pagehide', close); host.remove(); globalThis.__inkportClose = null; }
     $('close').onclick = close; window.addEventListener('pagehide', close);
     transport.onMessage(event => {
       if (closed) return;
       const active = !event.requestId || event.requestId === translationId;
       if (event.type === 'status') { connected = Boolean(event.enabled && !event.expired); if (!connected) { connectionError = true; if (!busy) notice(event.expired ? 'Phiên đã hết hạn. Mở backend và kết nối lại ChatGPT. Bản nháp được giữ.' : 'Chưa được phép dịch. Mở backend, đăng nhập ChatGPT rồi Kết nối lại.', true); } controls(); readyNotice(); }
-      if (event.type === 'models') { const old = $('model').value; $('model').replaceChildren(new Option('Chọn model', '')); for (const model of event.models || []) $('model').add(new Option(model.name, model.slug)); if (event.models?.length) { $('model').value = event.models.some(model => model.slug === old) ? old : event.models[0].slug; } modelsReady = true; if (!event.models?.length) { connectionError = true; if (!busy) notice('Chưa có model. Kiểm tra backend rồi Kết nối lại.', true); } controls(); readyNotice(); }
+      if (event.type === 'models') { const old = $('model').value; $('model').replaceChildren(new Option('Chọn model', '')); for (const model of event.models || []) $('model').add(new Option(model.name, model.slug)); if (event.models?.length) { const preferred = event.models.find(model => [model.slug, model.name].some(value => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '') === 'gpt6luna')); $('model').value = event.models.some(model => model.slug === old) ? old : (preferred || event.models[0]).slug; } modelsReady = true; if (!event.models?.length) { connectionError = true; if (!busy) notice('Chưa có model. Kiểm tra backend rồi Kết nối lại.', true); } controls(); readyNotice(); }
       if (event.type === 'prompts') {
         promptsReady = true; $('prompts-retry').hidden = true; notice('', false, 'template-notice');
         const editing = $('template-list').value;
@@ -268,7 +314,7 @@
         if ($('output').value) $('output').value += '\n\n';
         $('output').value += event.paragraph.runs.map(run => run.text).join('');
         if (!production) region.overlayEvent?.(event);
-        outputCount(); progress('streaming'); $('translation-progress-label').textContent = `Đã nhận ${event.count}/${event.total} đoạn hoàn chỉnh.`;
+        outputCount(); progress('streaming'); $('translation-progress-label').textContent = `Đã nhận ${event.count}/${event.total} đoạn hoàn chỉnh.`; $('compact-status').textContent = $('translation-progress-label').textContent;
       }
       if (event.type === 'delta' && busy && !canceled && active) { if (firstDelta) { $('output').value = ''; firstDelta = false; } $('output').value += event.text; outputCount(); progress('streaming'); }
       if (event.type === 'done' && busy && active) { busy = false; outputCount(); progress(canceled ? 'canceled' : 'completed'); controls(); notice(canceled ? 'Đã hủy. Giữ bản nháp; bản dịch chưa hoàn tất.' : 'Đã nhận bản dịch hoàn chỉnh. Có thể sửa và sao chép.', canceled); }

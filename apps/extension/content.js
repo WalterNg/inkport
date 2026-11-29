@@ -38,7 +38,7 @@
       catch (error) { send({ type: 'validated', requestId: event.requestId, valid: false, message: error.message }); }
     }
     if (['paragraph','overlaySettings','overlayClear'].includes(event.type)) region.overlayEvent(event);
-    if (event.type === 'layout' && frame) frame.style.setProperty('height', event.collapsed ? '84px' : '100vh', 'important');
+    if (event.type === 'layout' && frame) frame.style.setProperty('height', event.collapsed ? (innerWidth <= 380 ? '148px' : '116px') : '100vh', 'important');
     if (event.type === 'close') close();
   });
   window.addEventListener('pagehide', close); globalThis.__inkportClose = close;

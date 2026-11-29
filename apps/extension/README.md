@@ -48,7 +48,7 @@ Bản 0.1.3 cho kéo/bấm hai mốc theo từ ở giữa câu, giữ điểm c�
 
 ### Đọc bản dịch trên trang
 
-Chọn **Đọc trên trang · lớp phủ theo đoạn**, kiểm tra vùng gốc rồi bấm **Dịch**. Inkport gửi cả vùng trong một request (tối đa 30.000 ký tự nguồn), giữ prompt và model đã chọn. Mỗi đoạn chỉ xuất hiện khi đã nhận đủ mã và định dạng; ô bản dịch chứa văn bản sạch để sửa/sao chép. Lỗi cấu trúc hoặc hủy giữ các đoạn hoàn chỉnh và để nguyên nguồn phần còn lại; không tự retry hay gọi lượt rà model.
+Trong thanh đầu bảng, chọn biểu tượng **lớp phủ · Dịch trực tiếp** để tự thu gọn extension. Bấm **Dịch** ngay trên thanh; nút chuyển thành **Hủy** khi đang chạy và dòng trạng thái báo số đoạn đã nhận. Nút **+** mở cấu hình để kiểm tra vùng gốc, prompt và model. Chọn biểu tượng **trang văn bản · Dịch văn bản** để mở lại bảng đầy đủ. Biểu tượng ô truyện tranh đang để mờ, chưa có chức năng. Inkport gửi cả vùng trong một request (tối đa 30.000 ký tự nguồn), giữ prompt và model đã chọn. Mỗi đoạn chỉ xuất hiện khi đã nhận đủ mã và định dạng; ô bản dịch chứa văn bản sạch để sửa/sao chép. Lỗi cấu trúc hoặc hủy giữ các đoạn hoàn chỉnh và để nguyên nguồn phần còn lại; không tự retry hay gọi lượt rà model.
 
 Độ che nền chỉ thay độ trong của nền, chữ vẫn rõ. **Xem bản gốc** khôi phục chiều cao gốc tạm thời; **Tắt lớp phủ** gỡ lớp phủ, và đóng bảng dọn node/listener của Inkport. Nguồn không bị thay hoặc bọc lại. Vùng chọn cắt giữa đoạn giữ phần trước/sau bằng văn bản gốc tại chỗ, không gửi phần ngoài vùng chọn để dịch. Định dạng hỗ trợ tiêu đề, đậm/nghiêng, căn lề/thụt đầu dòng, BR và đoạn div. Bản dịch dài thêm chiều cao bằng spacer riêng.
 
