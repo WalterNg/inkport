@@ -4,12 +4,60 @@
   const Comic = globalThis.InkportComic;
   const port = chrome.runtime.connect({ name: 'inkport-page' });
   let frame = null, closed = false, loadTimer = null, contextToken = null, contextURL = null;
-  let comicPages = [], comicOverlay = null, comicSliceCanvases = new Map();
+  let comicPages = [], comicOverlay = null, comicSliceCanvases = new Map(), comicModeWatching = false, comicRescanTimer = null, comicScrollTimer = null;
+  function mergeComicPages() {
+    if (!Comic) return;
+    const fresh = Comic.detectComicImages(document);
+    if (!comicPages.length) {
+      comicPages = fresh;
+      return;
+    }
+    const known = new Set(comicPages.map(p => p.element));
+    for (const item of fresh) {
+      if (!known.has(item.element)) {
+        comicPages.push({ id: `c${comicPages.length + 1}`, index: comicPages.length, element: item.element });
+        known.add(item.element);
+      }
+    }
+  }
+  function emitComicState(requestId) {
+    send({
+      type: 'comicState',
+      ...(requestId ? { requestId } : {}),
+      count: comicPages.length,
+      valid: comicPages.length > 0,
+      message: comicPages.length
+        ? `Đã nhận diện ${comicPages.length} trang truyện tranh.`
+        : 'Không tìm thấy ảnh truyện tranh phù hợp trên trang này.'
+    });
+  }
+  function onComicAssetLoad(event) {
+    if (!comicModeWatching || closed || event.target?.tagName !== 'IMG') return;
+    clearTimeout(comicRescanTimer);
+    comicRescanTimer = setTimeout(() => {
+      if (!comicModeWatching || closed || !Comic) return;
+      const prev = comicPages.length;
+      mergeComicPages();
+      if (comicPages.length > prev) emitComicState();
+      send({ type: 'comicWake' });
+    }, 250);
+  }
+  function onComicScroll() {
+    if (!comicModeWatching || closed || comicScrollTimer) return;
+    comicScrollTimer = setTimeout(() => {
+      comicScrollTimer = null;
+      if (comicModeWatching && !closed) send({ type: 'comicWake' });
+    }, 180);
+  }
+  document.addEventListener('load', onComicAssetLoad, true);
+  window.addEventListener('scroll', onComicScroll, true);
   const send = event => { if (!closed) try { port.postMessage(event); } catch { close(); } };
   function close() {
     if (closed) return; closed = true;
-    clearInterval(heartbeat); clearTimeout(loadTimer); observer.disconnect(); region.close();
-    comicOverlay?.close(); comicOverlay = null; comicPages = []; comicSliceCanvases.clear();
+    clearInterval(heartbeat); clearTimeout(loadTimer); clearTimeout(comicRescanTimer); clearTimeout(comicScrollTimer); observer.disconnect(); region.close();
+    comicOverlay?.close(); comicOverlay = null; comicPages = []; comicSliceCanvases.clear(); comicModeWatching = false;
+    document.removeEventListener('load', onComicAssetLoad, true);
+    window.removeEventListener('scroll', onComicScroll, true);
     window.removeEventListener('pagehide', close);
     document.removeEventListener('contextmenu', captureContext, true);
     window.removeEventListener('pointerdown', invalidateContext, true);
@@ -69,48 +117,27 @@
       if (event.type === 'overlayClear') { comicOverlay?.clear(); comicSliceCanvases.clear(); }
     }
     if (event.type === 'comicDetect' && Comic) {
-      comicPages = Comic.detectComicImages(document);
-      send({
-        type: 'comicState',
-        requestId: event.requestId,
-        count: comicPages.length,
-        valid: comicPages.length > 0,
-        message: comicPages.length
-          ? `Đã nhận diện ${comicPages.length} trang truyện tranh.`
-          : 'Không tìm thấy ảnh truyện tranh phù hợp trên trang này.'
-      });
+      comicModeWatching = true;
+      mergeComicPages();
+      emitComicState(event.requestId);
     }
     if (event.type === 'comicPlanNext' && Comic) {
-      const fresh = Comic.detectComicImages(document);
-      if (!comicPages.length) {
-        comicPages = fresh;
-      } else {
-        const known = new Set(comicPages.map(p => p.element));
-        for (const item of fresh) {
-          if (!known.has(item.element)) {
-            comicPages.push({ id: `c${comicPages.length + 1}`, index: comicPages.length, element: item.element });
-            known.add(item.element);
-          }
-        }
-      }
-      const done = new Set(event.donePages || []);
-      const inFlight = new Set(event.inFlight || []);
-      const skip = new Set(event.skipPages || []);
-      let bestIdx = -1, bestScore = Infinity, pendingCount = 0;
-      for (let i = 0; i < comicPages.length; i++) {
-        if (done.has(i) || inFlight.has(i) || skip.has(i)) continue;
-        const page = comicPages[i];
-        if (!page?.element?.isConnected) continue;
-        if (!Comic.isImageLoaded(page.element)) { pendingCount++; continue; }
-        const score = Comic.computeViewportScore(page.element);
-        if (score < bestScore) { bestScore = score; bestIdx = i; }
-      }
+      mergeComicPages();
+      const plan = Comic.pickNextComicPage(comicPages, {
+        done: new Set(event.donePages || []),
+        inFlight: new Set(event.inFlight || []),
+        skip: new Set(event.skipPages || []),
+        lookahead: 4,
+        shortChapterMax: 8
+      });
       send({
         type: 'comicNext',
         requestId: event.requestId,
         total: comicPages.length,
-        nextPageIndex: bestIdx,
-        pendingCount
+        nextPageIndex: plan.nextPageIndex,
+        pendingCount: plan.pendingCount,
+        waitingForScroll: plan.waitingForScroll,
+        remainingCount: plan.remainingCount
       });
     }
     if (event.type === 'comicCapturePage' && Comic) {

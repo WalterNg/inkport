@@ -396,8 +396,16 @@
       if (event.operation === 'translate' && !active) return;
       if (event.type === 'comicState') {
         comicState = { count: Number(event.count) || 0, valid: event.valid === true, message: String(event.message || '') };
+        if (overlaySession?.comic && comicState.count > overlaySession.total) {
+          overlaySession.total = comicState.count;
+          if (overlaySession.completed) {
+            overlaySession.completed = false;
+            if (!busy) notice(`Đã tải thêm trang mới (${overlaySession.count}/${overlaySession.total}). Bấm Dịch tiếp để dịch tiếp.`);
+          }
+          paragraphProgress();
+        }
         controls();
-        if (isComic() && !busy && comicState.message) notice(comicState.message, !comicState.valid);
+        if (isComic() && !busy && !overlaySession && comicState.message) notice(comicState.message, !comicState.valid);
       }
       if (event.type === 'status') { connected = Boolean(event.enabled && !event.expired); if (!connected) { connectionError = true; if (!busy) notice(event.expired ? 'Phiên đã hết hạn. Mở backend và kết nối lại ChatGPT. Bản nháp được giữ.' : 'Chưa được phép dịch. Mở backend, đăng nhập ChatGPT rồi Kết nối lại.', true); } controls(); readyNotice(); }
       if (event.type === 'models') { const old = overlaySession?.model || $('model').value; $('model').replaceChildren(new Option('Chọn model', '')); for (const model of event.models || []) $('model').add(new Option(model.name, model.slug)); if (event.models?.length) { const preferred = event.models.find(model => [model.slug, model.name].some(value => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '') === 'gpt6luna')); $('model').value = event.models.some(model => model.slug === old) ? old : (preferred || event.models[0]).slug; } if (overlaySession) { if (![...$('model').options].some(option => option.value === overlaySession.model)) $('model').add(new Option(overlaySession.modelName, overlaySession.model)); $('model').value = overlaySession.model; } modelsReady = true; if (!event.models?.length) { connectionError = true; if (!busy) notice('Chưa có model. Kiểm tra backend rồi Kết nối lại.', true); } controls(); readyNotice(); }
@@ -415,6 +423,14 @@
       if (event.type === 'comicProgress' && busy && overlaySession && active) {
         overlaySession.count = event.count; overlaySession.total = event.total;
         progress('streaming'); paragraphProgress();
+      }
+      if (event.type === 'comicWaiting' && busy && overlaySession && active) {
+        overlaySession.count = event.count; overlaySession.total = event.total;
+        $('translation-progress-wrap').hidden = false;
+        $('translation-progress').value = overlaySession.total ? overlaySession.count / overlaySession.total : 0;
+        const msg = `Đã dịch ${overlaySession.count}/${overlaySession.total} trang · Tự dịch khi bạn cuộn.`;
+        $('translation-progress-label').textContent = msg;
+        $('compact-status').textContent = msg;
       }
       if (event.type === 'paragraph' && busy && overlaySession && active) {
         if (firstDelta) { $('output').value = ''; overlaySession.texts = new Map(); firstDelta = false; }

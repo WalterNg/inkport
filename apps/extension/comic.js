@@ -27,10 +27,28 @@
     (document.head || document.documentElement).append(style);
   }
 
-  function isVisibleElement(el) {
+  const LAZY_ATTRS = ['data-src', 'data-lazy-src', 'data-original', 'data-url', 'data-img', 'data-image'];
+  const SPINNER_RE = /(?:loading|spinner|placeholder|blank|spacer|pixel|1x1|avatar|logo|icon)[^/]*\.(?:gif|svg|png)$/i;
+
+  function getLazyImageUrl(el) {
+    if (!el || el.tagName !== 'IMG') return '';
+    for (const attr of LAZY_ATTRS) {
+      const val = (el.getAttribute(attr) || '').trim();
+      if (/^https?:\/\//i.test(val) && !SPINNER_RE.test(val)) return val;
+    }
+    const src = (el.currentSrc || el.getAttribute('src') || '').trim();
+    if (/^https?:\/\//i.test(src) && !SPINNER_RE.test(src)) return src;
+    return '';
+  }
+
+  function isNotHidden(el) {
     if (!el || !el.isConnected) return false;
     const css = getComputedStyle(el);
-    if (css.display === 'none' || css.visibility === 'hidden' || parseFloat(css.opacity) <= 0.05) return false;
+    return css.display !== 'none' && css.visibility !== 'hidden' && parseFloat(css.opacity) > 0.05;
+  }
+
+  function isVisibleElement(el) {
+    if (!isNotHidden(el)) return false;
     const rect = el.getBoundingClientRect();
     return rect.width >= 180 && rect.height >= 150;
   }
@@ -40,7 +58,8 @@
   }
 
   function detectComicImages(root = document) {
-    const candidates = [...root.querySelectorAll('img, canvas')].filter(el => {
+    const allMedia = [...root.querySelectorAll('img, canvas')];
+    const sized = allMedia.filter(el => {
       if (isExcludedContainer(el)) return false;
       if (!isVisibleElement(el)) return false;
       const rect = el.getBoundingClientRect();
@@ -52,12 +71,45 @@
       return true;
     });
 
+    const candidateSet = new Set(sized);
+    // Include unloaded lazy-loaded sibling <img> elements inside the same chapter container(s)
+    if (sized.length > 0) {
+      const containerCounts = new Map();
+      for (const el of sized) {
+        let ancestor = el.parentElement;
+        for (let depth = 0; depth < 3 && ancestor && ancestor !== root.body && ancestor !== root.documentElement; depth++) {
+          containerCounts.set(ancestor, (containerCounts.get(ancestor) || 0) + 1);
+          ancestor = ancestor.parentElement;
+        }
+      }
+      const chapterContainers = [...containerCounts.entries()]
+        .filter(([, count]) => count >= Math.min(2, sized.length))
+        .map(([node]) => node);
+      if (!chapterContainers.length && sized[0].parentElement && sized[0].parentElement !== root.body) {
+        chapterContainers.push(sized[0].parentElement);
+      }
+      for (const container of chapterContainers) {
+        for (const img of container.querySelectorAll('img')) {
+          if (candidateSet.has(img) || isExcludedContainer(img) || !isNotHidden(img)) continue;
+          if (img.complete && img.naturalWidth > 0 && (img.naturalWidth < 200 || img.naturalHeight < 160)) continue;
+          if (getLazyImageUrl(img)) candidateSet.add(img);
+        }
+      }
+    }
+
+    const candidates = [...candidateSet];
     candidates.sort((a, b) => {
       const ra = a.getBoundingClientRect();
       const rb = b.getBoundingClientRect();
-      const topDiff = (ra.top + window.scrollY) - (rb.top + window.scrollY);
-      if (Math.abs(topDiff) > 24) return topDiff;
-      return (ra.left + window.scrollX) - (rb.left + window.scrollX);
+      if (ra.height > 10 && rb.height > 10) {
+        const topDiff = (ra.top + window.scrollY) - (rb.top + window.scrollY);
+        if (Math.abs(topDiff) > 24) return topDiff;
+        return (ra.left + window.scrollX) - (rb.left + window.scrollX);
+      }
+      const pos = a.compareDocumentPosition(b);
+      if (pos & 4) return -1;
+      if (pos & 2) return 1;
+      return 0;
     });
 
     return candidates.map((element, index) => ({
@@ -70,8 +122,68 @@
   function isImageLoaded(element) {
     if (!element || !element.isConnected) return false;
     if (element.tagName === 'CANVAS') return element.width > 0 && element.height > 0;
-    if (element.tagName === 'IMG') return Boolean(element.complete && element.naturalWidth > 0 && element.naturalHeight > 0);
+    if (element.tagName === 'IMG') {
+      if (element.complete && element.naturalWidth > 0 && element.naturalHeight > 0) return true;
+      return Boolean(getLazyImageUrl(element));
+    }
     return false;
+  }
+
+  /**
+   * Sliding-window viewport-first page planner (Option 3):
+   * - Short chapters (<= shortChapterMax): translate all pages prioritized by viewport.
+   * - Long chapters: translate pages within [anchor - 1 .. anchor + lookahead] around the reader's
+   *   current viewport position, pausing smoothly to wait for scroll when the window is caught up.
+   */
+  function pickNextComicPage(pages, { done = new Set(), inFlight = new Set(), skip = new Set(), lookahead = 4, shortChapterMax = 8, scoreFn = computeViewportScore, loadedFn = isImageLoaded } = {}) {
+    let remainingCount = 0;
+    let pendingCount = 0;
+    let anchorIdx = 0;
+    let anchorScore = Infinity;
+
+    for (let i = 0; i < pages.length; i++) {
+      const page = pages[i];
+      if (!page?.element?.isConnected) continue;
+      const score = scoreFn(page.element);
+      if (score < anchorScore) { anchorScore = score; anchorIdx = i; }
+      if (!done.has(i)) {
+        remainingCount++;
+        if (!inFlight.has(i) && !skip.has(i) && !loadedFn(page.element)) pendingCount++;
+      }
+    }
+
+    if (remainingCount === 0) {
+      return { nextPageIndex: -1, waitingForScroll: false, remainingCount: 0, pendingCount: 0, anchorIdx };
+    }
+
+    if (pages.length <= shortChapterMax) {
+      let bestIdx = -1, bestScore = Infinity;
+      for (let i = 0; i < pages.length; i++) {
+        if (done.has(i) || inFlight.has(i) || skip.has(i)) continue;
+        const page = pages[i];
+        if (!page?.element?.isConnected || !loadedFn(page.element)) continue;
+        const score = scoreFn(page.element);
+        if (score < bestScore) { bestScore = score; bestIdx = i; }
+      }
+      return { nextPageIndex: bestIdx, waitingForScroll: false, remainingCount, pendingCount, anchorIdx };
+    }
+
+    // Long chapter: prefer anchor, then +1..+lookahead below, then -1 above
+    const order = [anchorIdx];
+    for (let offset = 1; offset <= lookahead; offset++) {
+      if (anchorIdx + offset < pages.length) order.push(anchorIdx + offset);
+    }
+    if (anchorIdx - 1 >= 0) order.push(anchorIdx - 1);
+
+    for (const idx of order) {
+      if (done.has(idx) || inFlight.has(idx) || skip.has(idx)) continue;
+      const page = pages[idx];
+      if (!page?.element?.isConnected || !loadedFn(page.element)) continue;
+      return { nextPageIndex: idx, waitingForScroll: false, remainingCount, pendingCount, anchorIdx };
+    }
+
+    // All loaded pages in the active window are done or in flight; wait for user to scroll!
+    return { nextPageIndex: -1, waitingForScroll: true, remainingCount, pendingCount, anchorIdx };
   }
 
   function computeViewportScore(element) {
@@ -468,6 +580,8 @@
     }
     if (element.tagName === 'IMG') {
       if (!element.complete || !element.naturalWidth) {
+        const lazyUrl = getLazyImageUrl(element);
+        if (lazyUrl) return { ok: false, corsBlocked: true, src: lazyUrl };
         return { ok: false, notLoaded: true };
       }
       const w = element.naturalWidth;
@@ -475,7 +589,7 @@
       try {
         return { ok: true, slices: drawSlicesFromSource(element, w, h) };
       } catch {
-        const src = element.currentSrc || element.src;
+        const src = getLazyImageUrl(element) || element.currentSrc || element.src;
         if (src && /^https?:\/\//.test(src)) {
           try {
             const anon = await tryAnonymousImage(src);
@@ -940,8 +1054,10 @@
 
   globalThis.InkportComic = {
     detectComicImages,
+    getLazyImageUrl,
     isImageLoaded,
     computeViewportScore,
+    pickNextComicPage,
     computeSlices,
     detectCandidateBubblesFromRgba,
     detectCandidateBubbles,

@@ -140,3 +140,39 @@ test('detectCandidateBubblesFromRgba detects borderless or seam-cut webtoon bubb
   assert.ok(cands[0].bbox[0] <= 80); // near top seam
   assert.ok(cands[0].bbox[2] >= 180);
 });
+
+test('pickNextComicPage translates short chapters fully and uses a 4-page lookahead window for long chapters', () => {
+  const Comic = loadComicModule();
+  const makePages = n => Array.from({ length: n }, (_, i) => ({
+    id: `c${i + 1}`,
+    index: i,
+    element: { isConnected: true, idx: i }
+  }));
+
+  // Long chapter (20 pages), reader currently at page 2
+  const pages = makePages(20);
+  let readerAt = 2;
+  const scoreFn = el => Math.abs(el.idx - readerAt) * 1000 - (el.idx === readerAt ? 10000 : 0);
+  const loadedFn = () => true;
+
+  // Should pick anchor (2), then 3, 4, 5, 6, then 1, then pause waitingForScroll!
+  const done = new Set();
+  const picked = [];
+  for (let step = 0; step < 8; step++) {
+    const plan = Comic.pickNextComicPage(pages, { done, lookahead: 4, shortChapterMax: 8, scoreFn, loadedFn });
+    if (plan.nextPageIndex === -1) {
+      assert.equal(plan.waitingForScroll, true);
+      assert.equal(plan.remainingCount, 20 - done.size);
+      break;
+    }
+    picked.push(plan.nextPageIndex);
+    done.add(plan.nextPageIndex);
+  }
+  assert.deepEqual(picked, [2, 3, 4, 5, 6, 1]);
+
+  // Reader jumps down to page 12 -> immediately picks 12!
+  readerAt = 12;
+  const jumped = Comic.pickNextComicPage(pages, { done, lookahead: 4, shortChapterMax: 8, scoreFn, loadedFn });
+  assert.equal(jumped.nextPageIndex, 12);
+  assert.equal(jumped.waitingForScroll, false);
+});

@@ -168,6 +168,8 @@ async function translateComic(record, message) {
       if (record.comicSession.config !== config) {
         throw Object.assign(Error('Cấu hình dịch đã thay đổi. Hãy đổi chế độ hoặc mở lại Inkport để bắt đầu lại.'), { code: 'SESSION_INVALID' });
       }
+      const detected = await requestComicPage(record, { type: 'comicDetect', requestId: message.requestId }, 'comicState', own.signal);
+      if (detected.count > record.comicSession.total) record.comicSession.total = detected.count;
     } else {
       if (record.comicSession && message.resume !== true) {
         record.comicSession = null;
@@ -280,25 +282,35 @@ async function translateComic(record, message) {
     };
 
     const CONCURRENCY = 2;
-    let idlePolls = 0;
+    let waitingNotified = false;
+    const waitForWakeOrTimeout = ms => new Promise((resolve, reject) => {
+      if (own.signal.aborted) { reject(Object.assign(Error('Đã hủy.'), { name: 'AbortError' })); return; }
+      const done = () => { clearTimeout(timer); own.signal.removeEventListener('abort', onAbort); record.comicWakers?.delete(done); resolve(); };
+      const onAbort = () => { clearTimeout(timer); record.comicWakers?.delete(done); reject(Object.assign(Error('Đã hủy.'), { name: 'AbortError' })); };
+      const timer = setTimeout(done, ms);
+      if (!record.comicWakers) record.comicWakers = new Set();
+      record.comicWakers.add(done);
+      own.signal.addEventListener('abort', onAbort, { once: true });
+    });
     const worker = async () => {
       while (!own.signal.aborted) {
         const plan = await pickNextPage();
         if (plan.nextPageIndex >= 0) {
-          idlePolls = 0;
+          waitingNotified = false;
           await processPage(plan.nextPageIndex);
           continue;
         }
         if (inFlight.size > 0) {
-          await abortableSleep(250, own.signal);
+          await waitForWakeOrTimeout(300);
           continue;
         }
-        if (tempSkip.size > 0 || plan.pendingCount > 0) {
-          // Wait briefly for lazy-loaded images as the user scrolls, clearing tempSkip to retry in-view pages.
+        if (plan.waitingForScroll || tempSkip.size > 0 || plan.pendingCount > 0) {
           tempSkip.clear();
-          idlePolls++;
-          if (idlePolls > 120) break;
-          await abortableSleep(600, own.signal);
+          if (!waitingNotified) {
+            waitingNotified = true;
+            send({ type: 'comicWaiting', count: session.donePages.size, total: session.total });
+          }
+          await waitForWakeOrTimeout(1200);
           continue;
         }
         break;
@@ -429,6 +441,9 @@ chrome.runtime.onConnect.addListener(port => {
         record.region = region;
         if (message.type === 'validated' && record.validation?.requestId === message.requestId) record.validation.resolve(region);
         else if (message.type === 'region') { post(record.ui, region); if (!region.valid && !record.comicActive) record.controller?.abort(); }
+      }
+      if (message.type === 'comicWake') {
+        if (record.comicWakers) { for (const wake of [...record.comicWakers]) wake(); }
       }
       if (message.type === 'comicState' || message.type === 'comicNext' || message.type === 'comicCaptured' || message.type === 'comicSliced' || message.type === 'comicCropped') {
         if (message.type === 'comicState') {
