@@ -22,7 +22,7 @@
       .intro{display:flex;align-items:center;gap:7px;margin:0 0 14px}.intro .icon{width:16px;height:16px}
       header{flex-wrap:nowrap;gap:8px}
       header .brand-icon{width:36px;height:36px}header .brand-wordmark{font-size:34px;gap:4px}header .brand-seal{width:18px;height:22px;font-size:18px}
-      .mode-switch{display:flex;gap:2px;padding:3px;border:1px solid #c6d3c8;border-radius:10px;background:#eaf0e8;flex:none}
+      .mode-switch{position:relative;display:flex;gap:2px;padding:3px;border:1px solid #c6d3c8;border-radius:10px;background:#eaf0e8;flex:none}
       .mode-switch button{position:relative;width:30px;height:30px;padding:5px;border:0;border-radius:7px;background:transparent;color:#536c5e}
       .mode-switch button[aria-pressed="true"]{background:#214B3C;color:#fff;box-shadow:0 1px 3px #17212520}
       .mode-switch button[aria-pressed="true"]:hover{background:#163e2e}
@@ -31,6 +31,11 @@
       .mode-tooltip{position:absolute;top:calc(100% + 9px);left:50%;transform:translateX(-50%) translateY(-3px);z-index:5;padding:7px 10px;border-radius:7px;background:#214B3C;color:#fff;font:500 11px/1.4 'Be Vietnam Pro',sans-serif;white-space:nowrap;box-shadow:0 3px 10px #17212525;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .12s,transform .12s}
       .mode-tooltip:before{content:"";position:absolute;bottom:100%;left:50%;margin-left:-4px;border:4px solid transparent;border-bottom-color:#214B3C}
       .mode-switch button:hover .mode-tooltip,.mode-switch button:focus-visible .mode-tooltip{opacity:1;visibility:visible;transform:translateX(-50%) translateY(0)}
+      .mode-switch button:has(.mode-tooltip.is-warning){position:static}
+      .mode-tooltip.is-warning{left:auto;right:0;width:min(260px,calc(100vw - 48px));white-space:normal;background:#fff6cf;color:#946200;border:1px solid #efcd67;transform:translateY(-3px)}
+      .mode-tooltip.is-warning:before{left:auto;right:78px;margin-left:0;border-bottom-color:#efcd67}
+      .mode-switch button:hover .mode-tooltip.is-warning,.mode-switch button:focus-visible .mode-tooltip.is-warning{transform:translateY(0)}
+      #mode-overlay-tooltip.is-warning:before{right:46px}
       .quick-controls{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex:none;min-width:0}
       #reading-mode{height:34px;margin:0;flex:1;min-width:0;width:auto;padding:6px 8px;border-color:#b1c5b5;background:#eff3ed;color:#214B3C;font-size:12px;font-weight:600;cursor:pointer}
       #quick-translate{flex:none;padding:7px 12px;font-size:12px}
@@ -171,7 +176,7 @@
     const send = (type, data = {}) => { const requestId = String(++request); transport.send({ type, requestId, ...data }); return requestId; };
     function notice(text, error = false, target = 'notice') { const severity = error === 'warning' ? 'warning' : error ? 'error' : ''; $(target).textContent = text; $(target).className = severity ? 'notice ' + severity : 'notice'; if (target === 'notice') { $('compact-status').textContent = text; $('compact-status').className = severity; } }
     function outputCount() { $('output-count').textContent = `${Array.from($('output').value).length} ký tự`; }
-    $('output').oninput = outputCount;
+    $('output').oninput = () => { outputCount(); controls(); };
     let progressStatus = 'idle';
     function progress(status) {
       if (status === progressStatus) return;
@@ -198,6 +203,13 @@
       $('quick-translate').innerHTML = icon(busy ? 'cancel' : 'play') + '<span>' + label + '</span>';
       for (const id of ['mode-text','mode-overlay','reload','reading-mode']) $(id).disabled = busy;
       for (const id of ['saved','model']) $(id).disabled = busy || Boolean(overlaySession);
+      const hasResult = Boolean(overlaySession || progressStatus !== 'idle' || $('output').value);
+      for (const [mode, label] of [['text', 'Dịch văn bản'], ['overlay', 'Dịch trực tiếp']]) {
+        const tooltip = $('mode-' + mode + '-tooltip');
+        const willDiscard = hasResult && $('reading-mode').value !== mode;
+        tooltip.classList.toggle('is-warning', willDiscard);
+        tooltip.textContent = willDiscard ? label + ' · Đổi chế độ sẽ xóa tiến trình và bản dịch hiện tại.' : label;
+      }
     }
     function paragraphProgress() {
       if (!overlaySession) return;
@@ -267,11 +279,18 @@
     }
     $('reading-mode').onchange = () => {
       const overlay = $('reading-mode').value === 'overlay';
+      const modeChanged = panel.classList.contains('is-overlay') !== overlay;
       panel.classList.toggle('is-overlay', overlay);
       $('mode-text').setAttribute('aria-pressed', String(!overlay)); $('mode-overlay').setAttribute('aria-pressed', String(overlay));
       $('overlay-controls').hidden = !overlay;
       $('quick-translate').hidden = !overlay;
       showTab(false); setCollapsed(overlay);
+      if (modeChanged) {
+        discardedTranslation = translationId; translationId = null;
+        discardOverlaySession(); $('output').value = ''; outputCount();
+        canceled = false; userCanceled = false; firstDelta = false; showingOriginal = false;
+        $('overlay-original').setAttribute('aria-pressed', 'false'); $('overlay-original').textContent = 'Xem bản gốc';
+      }
       if (!overlay) { overlaySession = null; if (production) send('overlayClear'); else { region.overlayEvent?.({type:'overlayClear'}); send('overlayClear'); } }
       controls();
     };
@@ -337,6 +356,7 @@
       if (closed) return;
       if (event.requestId && event.requestId === discardedTranslation) { if (['done','error'].includes(event.type)) { busy = false; controls(); } return; }
       const active = !event.requestId || event.requestId === translationId;
+      if (event.operation === 'translate' && !active) return;
       if (event.type === 'status') { connected = Boolean(event.enabled && !event.expired); if (!connected) { connectionError = true; if (!busy) notice(event.expired ? 'Phiên đã hết hạn. Mở backend và kết nối lại ChatGPT. Bản nháp được giữ.' : 'Chưa được phép dịch. Mở backend, đăng nhập ChatGPT rồi Kết nối lại.', true); } controls(); readyNotice(); }
       if (event.type === 'models') { const old = overlaySession?.model || $('model').value; $('model').replaceChildren(new Option('Chọn model', '')); for (const model of event.models || []) $('model').add(new Option(model.name, model.slug)); if (event.models?.length) { const preferred = event.models.find(model => [model.slug, model.name].some(value => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '') === 'gpt6luna')); $('model').value = event.models.some(model => model.slug === old) ? old : (preferred || event.models[0]).slug; } if (overlaySession) { if (![...$('model').options].some(option => option.value === overlaySession.model)) $('model').add(new Option(overlaySession.modelName, overlaySession.model)); $('model').value = overlaySession.model; } modelsReady = true; if (!event.models?.length) { connectionError = true; if (!busy) notice('Chưa có model. Kiểm tra backend rồi Kết nối lại.', true); } controls(); readyNotice(); }
       if (event.type === 'prompts') {

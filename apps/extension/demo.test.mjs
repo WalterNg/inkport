@@ -19,6 +19,9 @@ test('demo mock giữ checkpoint qua tạm dừng, bỏ timer cũ và chỉ dị
   const next=[...timers.values()].at(-1);for(let i=0;i<1000&&$('quick-translate').textContent!=='Đã dịch xong';i++)next();
   assert.equal($('quick-translate').textContent,'Đã dịch xong');assert.equal(w.document.querySelectorAll('[data-inkport=overlay]')[0],nodes[0]);
   assert.equal($('output').value,[...w.document.querySelectorAll('[data-inkport=overlay]')].map(node=>node.textContent).join('\n\n'));
+  $('mode-text').click(); assert.equal(w.document.querySelectorAll('[data-inkport=overlay],[data-inkport=spacer]').length,0);
+  assert.equal($('output').value,''); assert.equal($('notice').textContent,''); assert.equal($('translation-progress-wrap').hidden,true);
+  $('mode-overlay').click(); assert.equal($('quick-translate').textContent,'Dịch');
   w.__inkportClose();assert.equal(w.document.querySelectorAll('[data-inkport]').length,0);
 });
 

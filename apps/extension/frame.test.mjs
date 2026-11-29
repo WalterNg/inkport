@@ -123,7 +123,9 @@ test('production page→worker→iframe pauses repeatedly, preserves overlay ide
   assert.equal(page.document.querySelectorAll('[data-inkport=overlay]')[0],originals[0]);
   assert.ok(!$('output').value.includes('"runs"'));
   // Cùng chữ nhưng node nguồn mới phải hủy phiên đang chạy qua observer thật.
-  $('mode-text').click();$('mode-overlay').click();translate();await until(()=>streams.length===4);
+  $('mode-text').click(); await until(()=>page.document.querySelectorAll('[data-inkport=overlay],[data-inkport=spacer]').length===0);
+  assert.equal($('output').value,''); assert.equal($('notice').textContent,''); assert.equal($('translation-progress-wrap').hidden,true);
+  $('mode-overlay').click();translate();await until(()=>streams.length===4);
   streams[3].push({type:'delta',text:JSON.stringify(record(streams[3],0))+'\n'});
   await until(()=>page.document.querySelectorAll('[data-inkport=overlay]').length===1);
   const beforeReplacement=$('output').value, sourceBefore=$('source').value;
