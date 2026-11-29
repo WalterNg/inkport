@@ -134,7 +134,8 @@
 
   /**
    * Fast pure-JS speech-bubble candidate detector on a slice canvas.
-   * Finds enclosed bright regions that contain dark text strokes, excluding margins/skies.
+   * Combines (1) enclosed white-bubble flood-fill with (2) light-background text-cluster detection
+   * so bubbles with faint borders, open sides, or cut across webtoon image seams are never missed.
    */
   function detectCandidateBubblesFromRgba(rgba, w, h) {
     const total = w * h;
@@ -144,13 +145,15 @@
     for (let i = 0, p = 0; i < total; i++, p += 4) {
       const l = (rgba[p] * 77 + rgba[p + 1] * 150 + rgba[p + 2] * 29) >> 8;
       lum[i] = l;
-      if (l >= 212) bright[i] = 1;
+      // 228 prevents thin anti-aliased gray bubble outlines from leaking into white webtoon margins
+      if (l >= 228) bright[i] = 1;
     }
 
     const visited = new Uint8Array(total);
     const queue = new Int32Array(total);
     const rawBoxes = [];
 
+    // Pass 1: Enclosed bright bubbles (ideal for manga panels and outlined speech bubbles)
     for (let start = 0; start < total; start++) {
       if (!bright[start] || visited[start]) continue;
       let head = 0, tail = 0;
@@ -180,17 +183,16 @@
       const bw = maxX - minX + 1;
       const bh = maxY - minY + 1;
       if (bw < 22 || bh < 18) continue;
-      if (bw > w * 0.72 || bh > h * 0.55) continue;
+      if (bw > w * 0.88 || bh > h * 0.78) continue;
       const boxArea = bw * bh;
-      if (boxArea < total * 0.0022 || boxArea > total * 0.34) continue;
+      if (boxArea < total * 0.0022 || boxArea > total * 0.5) continue;
       const fillRatio = area / boxArea;
-      if (fillRatio < 0.28) continue;
+      if (fillRatio < 0.25) continue;
 
-      // Verify enclosed dark text strokes inside the interior of the bubble
-      const ix1 = minX + Math.max(2, Math.floor(bw * 0.1));
-      const iy1 = minY + Math.max(2, Math.floor(bh * 0.1));
-      const ix2 = maxX - Math.max(2, Math.floor(bw * 0.1));
-      const iy2 = maxY - Math.max(2, Math.floor(bh * 0.1));
+      const ix1 = minX + Math.max(2, Math.floor(bw * 0.09));
+      const iy1 = minY + Math.max(2, Math.floor(bh * 0.09));
+      const ix2 = maxX - Math.max(2, Math.floor(bw * 0.09));
+      const iy2 = maxY - Math.max(2, Math.floor(bh * 0.09));
       if (ix2 <= ix1 || iy2 <= iy1) continue;
 
       let darkCount = 0, interiorTotal = 0, transitions = 0;
@@ -198,18 +200,17 @@
         let prevDark = false;
         const row = y * w;
         for (let x = ix1; x <= ix2; x++) {
-          const isDark = lum[row + x] < 160;
+          const isDark = lum[row + x] < 170;
           interiorTotal++;
           if (isDark) darkCount++;
           if (isDark !== prevDark) { transitions++; prevDark = isDark; }
         }
       }
       const darkRatio = darkCount / Math.max(1, interiorTotal);
-      if (darkRatio < 0.015 || darkRatio > 0.62 || transitions < 8) continue;
+      if (darkRatio < 0.012 || darkRatio > 0.62 || transitions < 8) continue;
 
-      // Slight inset so the rendered overlay sits cleanly inside the black bubble outline
-      const insetX = Math.max(1, Math.round(bw * 0.03));
-      const insetY = Math.max(1, Math.round(bh * 0.03));
+      const insetX = Math.max(1, Math.round(bw * 0.025));
+      const insetY = Math.max(1, Math.round(bh * 0.025));
       const y1 = Math.max(0, Math.round(((minY + insetY) / h) * 1000));
       const x1 = Math.max(0, Math.round(((minX + insetX) / w) * 1000));
       const y2 = Math.min(1000, Math.round(((maxY - insetY) / h) * 1000));
@@ -220,26 +221,119 @@
         bbox: [y1, x1, y2, x2],
         shape: fillRatio >= 0.78 ? 'rect' : 'oval',
         bgColor: '#ffffff',
-        area: (y2 - y1) * (x2 - x1)
+        area: (y2 - y1) * (x2 - x1),
+        priority: 2
       });
     }
 
-    // Remove boxes mostly contained inside another candidate box
-    rawBoxes.sort((a, b) => b.area - a.area);
+    // Pass 2: Light-background text-cluster grid detector for borderless, faint-border, or seam-cut webtoon bubbles
+    const cell = 8;
+    const gw = Math.ceil(w / cell);
+    const gh = Math.ceil(h / cell);
+    const textCell = new Uint8Array(gw * gh);
+    for (let gy = 0; gy < gh; gy++) {
+      const py1 = gy * cell, py2 = Math.min(h, py1 + cell);
+      for (let gx = 0; gx < gw; gx++) {
+        const px1 = gx * cell, px2 = Math.min(w, px1 + cell);
+        let bCount = 0, dCount = 0, cTotal = 0, multiTransRows = 0;
+        for (let y = py1; y < py2; y++) {
+          const row = y * w;
+          let prev = lum[row + px1] < 165;
+          let rowTrans = 0;
+          for (let x = px1; x < px2; x++) {
+            const v = lum[row + x];
+            cTotal++;
+            if (v >= 220) bCount++;
+            const isD = v < 165;
+            if (isD) dCount++;
+            if (isD !== prev) { rowTrans++; prev = isD; }
+          }
+          // Real text strokes cross white->dark->white (>= 2 transitions/row), unlike straight panel borders (<= 1).
+          if (rowTrans >= 2) multiTransRows++;
+        }
+        if (cTotal > 0 && bCount / cTotal >= 0.35 && dCount / cTotal >= 0.05 && dCount / cTotal <= 0.65 && multiTransRows >= 2) {
+          textCell[gy * gw + gx] = 1;
+        }
+      }
+    }
+
+    // Dilate by 1 cell horizontally/vertically to connect words & lines inside the same bubble
+    const dilated = new Uint8Array(gw * gh);
+    for (let gy = 0; gy < gh; gy++) {
+      for (let gx = 0; gx < gw; gx++) {
+        if (!textCell[gy * gw + gx]) continue;
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = gy + dy; if (ny < 0 || ny >= gh) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = gx + dx; if (nx < 0 || nx >= gw) continue;
+            dilated[ny * gw + nx] = 1;
+          }
+        }
+      }
+    }
+
+    const gVisited = new Uint8Array(gw * gh);
+    const gQueue = new Int32Array(gw * gh);
+    for (let i = 0; i < gw * gh; i++) {
+      if (!dilated[i] || gVisited[i]) continue;
+      let head = 0, tail = 0;
+      gQueue[tail++] = i; gVisited[i] = 1;
+      let minGx = gw, minGy = gh, maxGx = 0, maxGy = 0, rawCells = 0;
+      while (head < tail) {
+        const cur = gQueue[head++];
+        const gx = cur % gw, gy = (cur - gx) / gw;
+        if (textCell[cur]) {
+          rawCells++;
+          if (gx < minGx) minGx = gx;
+          if (gx > maxGx) maxGx = gx;
+          if (gy < minGy) minGy = gy;
+          if (gy > maxGy) maxGy = gy;
+        }
+        if (gx > 0 && dilated[cur - 1] && !gVisited[cur - 1]) { gVisited[cur - 1] = 1; gQueue[tail++] = cur - 1; }
+        if (gx + 1 < gw && dilated[cur + 1] && !gVisited[cur + 1]) { gVisited[cur + 1] = 1; gQueue[tail++] = cur + 1; }
+        if (gy > 0 && dilated[cur - gw] && !gVisited[cur - gw]) { gVisited[cur - gw] = 1; gQueue[tail++] = cur - gw; }
+        if (gy + 1 < gh && dilated[cur + gw] && !gVisited[cur + gw]) { gVisited[cur + gw] = 1; gQueue[tail++] = cur + gw; }
+      }
+      if (rawCells < 4 || maxGx < minGx || maxGy < minGy) continue;
+      const bw = (maxGx - minGx + 1) * cell;
+      const bh = (maxGy - minGy + 1) * cell;
+      if (bw < 28 || bh < 16 || bw > w * 0.88 || bh > h * 0.72) continue;
+      const padPx = cell;
+      const py1 = Math.max(0, minGy * cell - padPx);
+      const px1 = Math.max(0, minGx * cell - padPx);
+      const py2 = Math.min(h, (maxGy + 1) * cell + padPx);
+      const px2 = Math.min(w, (maxGx + 1) * cell + padPx);
+      const y1 = Math.round((py1 / h) * 1000);
+      const x1 = Math.round((px1 / w) * 1000);
+      const y2 = Math.round((py2 / h) * 1000);
+      const x2 = Math.round((px2 / w) * 1000);
+      if (y2 - y1 < 14 || x2 - x1 < 14) continue;
+
+      rawBoxes.push({
+        bbox: [y1, x1, y2, x2],
+        shape: 'oval',
+        bgColor: '#ffffff',
+        area: (y2 - y1) * (x2 - x1),
+        priority: 1
+      });
+    }
+
+    // Prefer enclosed-bubble boxes (priority 2), then larger boxes; drop heavily overlapping duplicates
+    rawBoxes.sort((a, b) => (b.priority - a.priority) || (b.area - a.area));
     const merged = [];
     for (const box of rawBoxes) {
-      const contained = merged.some(parent => {
+      const covered = merged.some(parent => {
         const iy1 = Math.max(parent.bbox[0], box.bbox[0]);
         const ix1 = Math.max(parent.bbox[1], box.bbox[1]);
         const iy2 = Math.min(parent.bbox[2], box.bbox[2]);
         const ix2 = Math.min(parent.bbox[3], box.bbox[3]);
         const inter = Math.max(0, iy2 - iy1) * Math.max(0, ix2 - ix1);
-        return inter / Math.max(1, box.area) > 0.65;
+        const minArea = Math.max(1, Math.min(box.area, parent.area));
+        return inter / minArea > 0.55;
       });
-      if (!contained) merged.push(box);
+      if (!covered) merged.push(box);
     }
 
-    // Sort in reading order (top-to-bottom bands) and cap at 36
     merged.sort((a, b) => {
       const bandA = Math.floor(a.bbox[0] / 80);
       const bandB = Math.floor(b.bbox[0] / 80);
@@ -348,6 +442,18 @@
       img.onerror = () => { clearTimeout(timer); reject(new Error('cors')); };
       img.src = src;
     });
+  }
+
+  async function extractSlicesFromDataUrl(dataUrl) {
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Không giải mã được ảnh truyện đã tải.'));
+      el.src = dataUrl;
+    });
+    if (!img.naturalWidth || !img.naturalHeight) throw new Error('Ảnh truyện không có kích thước hợp lệ.');
+    return drawSlicesFromSource(img, img.naturalWidth, img.naturalHeight);
   }
 
   async function extractImageSlices(element) {
@@ -687,7 +793,9 @@
 
     function applyBubbleBg(box, entry) {
       const rgb = hexToRgb(entry.bgColor);
-      box.style.backgroundColor = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${opacity})`;
+      // At default 94%+ opacity, render fully opaque so original comic ink never bleeds through.
+      const effectiveAlpha = opacity >= 0.94 ? 1 : opacity;
+      box.style.backgroundColor = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${effectiveAlpha})`;
     }
 
     function layout() {
@@ -838,6 +946,7 @@
     detectCandidateBubblesFromRgba,
     detectCandidateBubbles,
     annotateSetOfMark,
+    extractSlicesFromDataUrl,
     extractImageSlices,
     mapSliceBubbleToImage,
     deduplicateBubbles,

@@ -211,7 +211,11 @@ async function translateComic(record, message) {
           tempSkip.add(pageIndex);
           return;
         }
-        if (!captured.ok && captured.corsBlocked && captured.rect && chrome.tabs?.captureVisibleTab) {
+        if (!captured.ok && captured.corsBlocked && captured.imageUrl) {
+          const fetched = await (await call('/extension/fetch-image', { url: captured.imageUrl, referer: captured.referer }, own.signal)).json();
+          own.signal.throwIfAborted();
+          captured = await requestComicPage(record, { type: 'comicSliceDataUrl', requestId: message.requestId, pageIndex, dataUrl: fetched.dataUrl }, 'comicSliced', own.signal, 25000);
+        } else if (!captured.ok && captured.corsBlocked && captured.rect && chrome.tabs?.captureVisibleTab) {
           // Serialize visible-tab screenshots so two workers don't collide on hiding the panel frame.
           const cropJob = captureLock.then(async () => {
             own.signal.throwIfAborted();
@@ -242,9 +246,18 @@ async function translateComic(record, message) {
             sliceIndex: slice.sliceIndex,
             ...(Array.isArray(slice.candidates) && slice.candidates.length ? { candidates: slice.candidates } : {})
           };
-          const response = await call('/extension/translate', payload, own.signal);
-          own.signal.throwIfAborted();
-          const { bubbles } = await readComicSliceStream(response, own.signal);
+          let bubbles = [];
+          for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+              const response = await call('/extension/translate', payload, own.signal);
+              own.signal.throwIfAborted();
+              ({ bubbles } = await readComicSliceStream(response, own.signal));
+              break;
+            } catch (err) {
+              if (own.signal.aborted || err?.name === 'AbortError' || attempt === 1) throw err;
+              await abortableSleep(400, own.signal);
+            }
+          }
           own.signal.throwIfAborted();
           sliceResults.push({
             sliceIndex: slice.sliceIndex,
@@ -417,7 +430,7 @@ chrome.runtime.onConnect.addListener(port => {
         if (message.type === 'validated' && record.validation?.requestId === message.requestId) record.validation.resolve(region);
         else if (message.type === 'region') { post(record.ui, region); if (!region.valid && !record.comicActive) record.controller?.abort(); }
       }
-      if (message.type === 'comicState' || message.type === 'comicNext' || message.type === 'comicCaptured' || message.type === 'comicCropped') {
+      if (message.type === 'comicState' || message.type === 'comicNext' || message.type === 'comicCaptured' || message.type === 'comicSliced' || message.type === 'comicCropped') {
         if (message.type === 'comicState') {
           const comic = { type: 'comicState', count: Number(message.count) || 0, valid: message.valid === true, message: typeof message.message === 'string' ? message.message : '' };
           record.comic = comic;

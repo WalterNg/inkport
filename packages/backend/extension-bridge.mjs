@@ -1,7 +1,7 @@
 import { randomBytes, createHash } from 'node:crypto';
 import { PublicError, equalSecret } from './auth.mjs';
 import { createTranslationHarness } from './harness/index.mjs';
-import { validateComicTranslation, serveComicTranslation } from './comic.mjs';
+import { validateComicTranslation, serveComicTranslation, fetchComicImage } from './comic.mjs';
 
 const extensionIdPattern = /^[a-p]{32}$/;
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -108,7 +108,7 @@ export class ExtensionBridge {
   async handle(req, res, url, { body, send }) {
     const generation = this.generation, sessionGeneration = this.connection.generation;
     const signal = AbortSignal.any([this.controller.signal, this.connection.sessionAbort.signal]);
-    const paths = ['/extension/pair', '/extension/status', '/extension/models', '/extension/translate'];
+    const paths = ['/extension/pair', '/extension/status', '/extension/models', '/extension/translate', '/extension/fetch-image'];
     if (!paths.includes(url.pathname)) throw new PublicError('Không tìm thấy chức năng extension.', 404);
     if (req.method === 'OPTIONS') {
       const id = /^chrome-extension:\/\/([a-p]{32})$/.exec(req.headers.origin ?? '')?.[1];
@@ -161,6 +161,12 @@ export class ExtensionBridge {
     if (req.method === 'POST' && url.pathname === '/extension/translate') {
       const input = await body(req); this.assertCurrent(generation); this.connection.checkGeneration(sessionGeneration);
       await serveTranslation(res, this.connection, input, signal); return;
+    }
+    if (req.method === 'POST' && url.pathname === '/extension/fetch-image') {
+      const input = await body(req); this.assertCurrent(generation);
+      const fetched = await fetchComicImage(input, { request: this.connection.request, signal });
+      this.assertCurrent(generation);
+      send(res, 200, fetched); return;
     }
     throw new PublicError('Phương thức không được hỗ trợ.', 405);
   }

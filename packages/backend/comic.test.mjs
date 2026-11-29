@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateComicTranslation, parseComicBubbles, buildComicUserContent, serveComicTranslation } from './comic.mjs';
+import { validateComicTranslation, parseComicBubbles, buildComicUserContent, serveComicTranslation, fetchComicImage, isPrivateOrReservedIp } from './comic.mjs';
 import { validateTranslation } from './extension-bridge.mjs';
 
 const SAMPLE_IMG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/';
@@ -172,4 +172,36 @@ test('Set-of-Mark mode maps item IDs to exact candidate bboxes and accepts optio
   assert.deepEqual(events[0].bubbles[1].bbox, [50, 60, 220, 340]);
   assert.equal(events[0].bubbles[1].kind, 'shout');
   assert.deepEqual(events[0].bubbles[2].bbox, [700, 100, 820, 380]);
+});
+
+test('fetchComicImage blocks private/loopback hosts and fetches public images with origin Referer', async () => {
+  assert.equal(isPrivateOrReservedIp('127.0.0.1'), true);
+  assert.equal(isPrivateOrReservedIp('10.0.0.5'), true);
+  assert.equal(isPrivateOrReservedIp('192.168.1.1'), true);
+  assert.equal(isPrivateOrReservedIp('169.254.169.254'), true);
+  assert.equal(isPrivateOrReservedIp('::1'), true);
+  assert.equal(isPrivateOrReservedIp('93.184.216.34'), false);
+
+  await assert.rejects(() => fetchComicImage({ url: 'http://127.0.0.1:1455/secret.png' }), /nội bộ|cục bộ/);
+  await assert.rejects(() => fetchComicImage({ url: 'http://localhost/test.png' }), /cục bộ/);
+  await assert.rejects(() => fetchComicImage(
+    { url: 'https://evil.example/page.jpg' },
+    { lookup: async () => [{ address: '10.1.2.3', family: 4 }] }
+  ), /nội bộ/);
+
+  let seenHeaders = null;
+  const fakeFetch = async (url, init) => {
+    seenHeaders = init.headers;
+    return new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), {
+      status: 200,
+      headers: { 'content-type': 'image/jpeg' }
+    });
+  };
+  const result = await fetchComicImage(
+    { url: 'https://cdn.example/ch1/01.jpg', referer: 'https://reader.example/manga/demo/ch-1?token=secret' },
+    { request: fakeFetch, lookup: async () => [{ address: '93.184.216.34', family: 4 }] }
+  );
+  assert.equal(seenHeaders.Referer, 'https://reader.example/');
+  assert.equal(result.mime, 'image/jpeg');
+  assert.ok(result.dataUrl.startsWith('data:image/jpeg;base64,'));
 });

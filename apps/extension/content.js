@@ -139,17 +139,31 @@
           return;
         }
         if (extracted.corsBlocked) {
-          // Never hijack user scroll; only capture via visible tab when the image is already in viewport.
+          // Prefer fetching the full uncropped image via local backend (no CORS, works offscreen!).
+          if (extracted.src && /^https?:\/\//.test(extracted.src)) {
+            send({
+              type: 'comicCaptured',
+              requestId: event.requestId,
+              pageIndex: event.pageIndex,
+              ok: false,
+              corsBlocked: true,
+              imageUrl: extracted.src,
+              referer: location.href,
+              total: comicPages.length
+            });
+            return;
+          }
+          // Last-resort fallback (e.g. tainted <canvas>): only capture if most of the page is visible.
           const rect = page.element.getBoundingClientRect();
-          const inView = rect.width > 10 && rect.height > 10 && rect.bottom > 20 && rect.top < innerHeight - 20;
-          if (!inView) {
+          const clampedTop = Math.max(0, rect.top);
+          const clampedBottom = Math.min(innerHeight, rect.bottom);
+          const visibleRatio = Math.max(0, clampedBottom - clampedTop) / Math.max(1, rect.height);
+          if (rect.width <= 10 || rect.height <= 10 || visibleRatio < 0.85) {
             send({ type: 'comicCaptured', requestId: event.requestId, pageIndex: event.pageIndex, ok: false, deferred: true });
             return;
           }
           if (frame) frame.style.setProperty('visibility', 'hidden', 'important');
           await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-          const clampedTop = Math.max(0, rect.top);
-          const clampedBottom = Math.min(innerHeight, rect.bottom);
           const clampedLeft = Math.max(0, rect.left);
           const clampedRight = Math.min(innerWidth, rect.right);
           send({
@@ -171,6 +185,23 @@
           return;
         }
         send({ type: 'comicCaptured', requestId: event.requestId, pageIndex: event.pageIndex, ok: false, error: extracted.error || 'Không đọc được ảnh truyện.' });
+      })();
+    }
+    if (event.type === 'comicSliceDataUrl' && Comic) {
+      (async () => {
+        try {
+          const slices = await Comic.extractSlicesFromDataUrl(event.dataUrl);
+          comicSliceCanvases.set(event.pageIndex, slices.map(s => s.canvas));
+          send({
+            type: 'comicSliced',
+            requestId: event.requestId,
+            pageIndex: event.pageIndex,
+            ok: true,
+            slices: slices.map(({ sliceIndex, yOffsetRatio, heightRatio, dataUrl, candidates }) => ({ sliceIndex, yOffsetRatio, heightRatio, dataUrl, candidates }))
+          });
+        } catch (error) {
+          send({ type: 'comicSliced', requestId: event.requestId, pageIndex: event.pageIndex, ok: false, error: error.message });
+        }
       })();
     }
     if (event.type === 'comicCropCapture' && Comic) {

@@ -116,3 +116,27 @@ test('detectCandidateBubblesFromRgba finds enclosed white speech bubbles with te
   assert.ok(cands[0].bbox[1] >= 80 && cands[0].bbox[1] <= 140); // x1 near 20/200 = 100
   assert.ok(cands[0].bbox[3] >= 440 && cands[0].bbox[3] <= 500); // x2 near 95/200 = 475
 });
+
+test('detectCandidateBubblesFromRgba detects borderless or seam-cut webtoon bubbles on white gutters', () => {
+  const Comic = loadComicModule();
+  const w = 240, h = 300;
+  const rgba = new Uint8Array(w * h * 4);
+  // Pure white webtoon background (touches all borders!)
+  rgba.fill(255);
+  const paintRect = (x1, y1, x2, y2, gray) => {
+    for (let y = y1; y <= y2; y++) {
+      for (let x = x1; x <= x2; x++) {
+        const idx = (y * w + x) * 4;
+        rgba[idx] = gray; rgba[idx + 1] = gray; rgba[idx + 2] = gray; rgba[idx + 3] = 255;
+      }
+    }
+  };
+  // Speech text sitting right near y=0 on pure white background (seam-cut webtoon bubble!)
+  for (let y = 4; y <= 60; y += 10) {
+    for (let x = 50; x <= 185; x += 6) paintRect(x, y, x + 2, y + 4, 25);
+  }
+  const cands = Comic.detectCandidateBubblesFromRgba(rgba, w, h);
+  assert.ok(cands.length >= 1, 'Expected seam-cut webtoon bubble text cluster to be detected');
+  assert.ok(cands[0].bbox[0] <= 80); // near top seam
+  assert.ok(cands[0].bbox[2] >= 180);
+});

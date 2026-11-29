@@ -1,7 +1,11 @@
+import { lookup as dnsLookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
 import { PublicError } from './auth.mjs';
 import { postProcessVietnamese } from './harness/index.mjs';
 
 const DATA_IMAGE_RE = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+const ALLOWED_FETCH_MIME = /^image\/(?:jpeg|jpg|png|webp|gif|avif|bmp)$/i;
+const MAX_FETCH_IMAGE_BYTES = 12 * 1024 * 1024;
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const VALID_KINDS = new Set(['dialogue', 'shout', 'thought', 'narration']);
 const VALID_SHAPES = new Set(['oval', 'rect', 'cloud', 'jagged']);
@@ -61,7 +65,7 @@ QUY TẮC BẮT BUỘC:
 2. TUYỆT ĐỐI khớp đúng số id với nội dung nằm BÊN TRONG khung có số đó. Không đảo chéo nội dung giữa các số.
 3. Không dịch chữ tượng thanh / hiệu ứng âm thanh vẽ tay ngoài bóng (SFX). Không để sót chữ Hán, kana, hangul hay tiếng Anh trong bản dịch.
 4. Nếu có ngữ cảnh trang trước, giữ nhất quán tên riêng và cách xưng hô.
-5. Nếu có bong bóng thoại/hộp dẫn chuyện quan trọng bị sót CHƯA được đánh số, chỉ khi đó mới thêm vào "extra" với "bbox":[y1,x1,y2,x2] (tọa độ 0..1000). Nếu không sót thì để "extra":[].
+5. BẮT BUỘC kiểm tra toàn bộ ảnh sau khi xem các khung đã đánh số: nếu có BẤT KỲ bong bóng thoại, bong bóng suy nghĩ hay hộp dẫn chuyện nào KHÔNG có khung số (ví dụ bong bóng bị cắt ở mép trên/dưới ảnh, bong bóng viền mờ/không viền, hoặc bong bóng nền tối), PHẢI thêm đầy đủ vào "extra" với "bbox":[y1,x1,y2,x2] (tọa độ 0..1000). TUYỆT ĐỐI KHÔNG BỎ SÓT LỜI THOẠI NÀO. Nếu mọi lời thoại đều đã có khung số thì để "extra":[].
 
 ${userBlock}
 
@@ -246,4 +250,113 @@ export async function serveComicTranslation(connection, input, emit, signal) {
     bubbles
   });
   emit({ type: 'done', usage });
+}
+
+export function isPrivateOrReservedIp(ip) {
+  const clean = String(ip || '').toLowerCase().trim();
+  if (clean.startsWith('::ffff:')) return isPrivateOrReservedIp(clean.slice(7));
+  const version = isIP(clean);
+  if (version === 4) {
+    const parts = clean.split('.').map(Number);
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+  if (version === 6) {
+    if (clean === '::' || clean === '::1') return true;
+    if (clean.startsWith('fc') || clean.startsWith('fd')) return true;
+    if (clean.startsWith('fe8') || clean.startsWith('fe9') || clean.startsWith('fea') || clean.startsWith('feb')) return true;
+    if (clean.startsWith('ff')) return true;
+    return false;
+  }
+  return true;
+}
+
+async function assertPublicHttpUrl(rawUrl, lookup = dnsLookup) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim() || rawUrl.length > 2048) {
+    throw new PublicError('URL ảnh không hợp lệ.');
+  }
+  let parsed;
+  try { parsed = new URL(rawUrl); } catch { throw new PublicError('URL ảnh không hợp lệ.'); }
+  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+    throw new PublicError('Chỉ hỗ trợ URL ảnh HTTP(S) công khai.');
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.localhost') || host.endsWith('.internal')) {
+    throw new PublicError('Không cho phép tải ảnh từ địa chỉ cục bộ.', 403);
+  }
+  if (isIP(host)) {
+    if (isPrivateOrReservedIp(host)) throw new PublicError('Không cho phép tải ảnh từ địa chỉ nội bộ.', 403);
+    return parsed;
+  }
+  let records;
+  try { records = await lookup(host, { all: true }); }
+  catch { throw new PublicError('Không phân giải được máy chủ ảnh.', 502); }
+  if (!Array.isArray(records) || !records.length || records.some(r => isPrivateOrReservedIp(r.address))) {
+    throw new PublicError('Không cho phép tải ảnh từ địa chỉ nội bộ.', 403);
+  }
+  return parsed;
+}
+
+export async function fetchComicImage(input, { request = fetch, lookup = dnsLookup, signal } = {}) {
+  let currentUrl = await assertPublicHttpUrl(input?.url, lookup);
+  let refererHeader;
+  if (typeof input?.referer === 'string' && input.referer.trim()) {
+    try {
+      const ref = new URL(input.referer);
+      if (['http:', 'https:'].includes(ref.protocol)) refererHeader = `${ref.origin}/`;
+    } catch {}
+  }
+
+  const fetchSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000);
+  let response;
+  for (let redirects = 0; redirects < 4; redirects++) {
+    const headers = {
+      Accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8,*/*;q=0.1',
+      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      ...(refererHeader ? { Referer: refererHeader } : {})
+    };
+    response = await request(currentUrl.href, { method: 'GET', redirect: 'manual', signal: fetchSignal, headers });
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get('location');
+      if (!location) throw new PublicError('Chuyển hướng ảnh không hợp lệ.', 502);
+      currentUrl = await assertPublicHttpUrl(new URL(location, currentUrl).href, lookup);
+      continue;
+    }
+    break;
+  }
+
+  if (!response?.ok) throw new PublicError(`Không tải được ảnh truyện (HTTP ${response?.status ?? 502}).`, 502);
+  const rawType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  const mime = rawType === 'image/jpg' ? 'image/jpeg' : rawType;
+  if (!ALLOWED_FETCH_MIME.test(mime)) throw new PublicError('Phản hồi không phải định dạng ảnh hợp lệ.', 415);
+
+  const chunks = [];
+  let total = 0;
+  if (!response.body) {
+    const buf = Buffer.from(await response.arrayBuffer());
+    if (buf.length > MAX_FETCH_IMAGE_BYTES) throw new PublicError('Ảnh truyện vượt giới hạn 12MB.', 413);
+    return { dataUrl: `data:${mime};base64,${buf.toString('base64')}`, mime, size: buf.length };
+  }
+  const reader = response.body.getReader();
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_FETCH_IMAGE_BYTES) throw new PublicError('Ảnh truyện vượt giới hạn 12MB.', 413);
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+  const buffer = Buffer.concat(chunks, total);
+  if (!buffer.length) throw new PublicError('Ảnh truyện rỗng.', 502);
+  return { dataUrl: `data:${mime};base64,${buffer.toString('base64')}`, mime, size: buffer.length };
 }
