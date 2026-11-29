@@ -4,7 +4,7 @@
     const D = globalThis.InkportDetector;
     let all = [], start = -1, end = -1, current = null, choosing = null, listener = () => {}, marks = [], closed = false, drag = null, scrollFrame = null, pendingStart = null, refreshTimer = null, refreshDeadline = null, autoScope = null;
     const handles = {};
-    let revision = 0;
+    let revision = 0, contextCandidate = null;
     let overlay = null, overlaySegments = null, overlayRequest = null;
     function clearOverlay() { overlay?.close(); overlay = null; overlaySegments = null; overlayRequest = null; }
     const highlightName = production ? 'inkport-region' : 'inkport-' + Math.random().toString(36).slice(2);
@@ -34,6 +34,8 @@
         });
         handles[kind] = label; document.documentElement.append(label);
       }
+      // Keep the start badge above its source line so the word stays clickable.
+      label.style.transform = kind === 'start' ? 'translateY(-100%)' : 'none';
       label.style.left = `${Math.max(0, Math.min(innerWidth - 60, rect.left))}px`;
       // Mốc ngoài màn hình ở nguyên theo văn bản, không dồn hai mốc vào mép viewport.
       label.style.top = `${rect.top}px`;
@@ -49,20 +51,30 @@
       }
       return -1;
     }
-    // Caret trả offset UTF-16; phân đoạn trên toàn bộ block để từ qua thẻ inline vẫn nguyên vẹn.
-    function pointBoundary(index, x, y, kind) {
-      const block = all[index];
-      let caret;
-      const labels = Object.values(handles);
+    function withoutBoundaryBadges(read) {
+      const previous = Object.values(handles).map(label => [label, label.style.getPropertyValue('pointer-events'), label.style.getPropertyPriority('pointer-events')]);
       try {
-        labels.forEach(label => { label.style.pointerEvents = 'none'; });
+        for (const [label] of previous) label.style.setProperty('pointer-events', 'none', 'important');
+        return read();
+      } finally {
+        for (const [label, value, priority] of previous) {
+          if (value) label.style.setProperty('pointer-events', value, priority);
+          else label.style.removeProperty('pointer-events');
+        }
+      }
+    }
+    // Caret trả offset UTF-16; phân đoạn trên toàn bộ block để từ qua thẻ inline vẫn nguyên vẹn.
+    function pointBoundary(index, x, y, kind, exact = false) {
+      const block = all[index];
+      const caret = withoutBoundaryBadges(() => {
         const position = document.caretPositionFromPoint?.(x, y);
-        caret = position ? { node: position.offsetNode, offset: position.offset } : null;
-        if (!caret) { const range = document.caretRangeFromPoint?.(x, y); if (range) caret = { node: range.startContainer, offset: range.startOffset }; }
-      } finally { labels.forEach(label => { label.style.pointerEvents = 'auto'; }); }
+        if (position) return { node: position.offsetNode, offset: position.offset };
+        const range = document.caretRangeFromPoint?.(x, y);
+        return range ? { node: range.startContainer, offset: range.startOffset } : null;
+      });
       if (!caret || !block.nodes.includes(caret.node)) {
         // Trình duyệt không cung cấp caret: giữ thao tác chọn đoạn dự phòng.
-        if (document.caretPositionFromPoint || document.caretRangeFromPoint) return null;
+        if (exact || document.caretPositionFromPoint || document.caretRangeFromPoint) return null;
         const node = kind === 'start' ? block.nodes[0] : block.nodes.at(-1);
         return { node, offset: kind === 'start' ? 0 : node.length };
       }
@@ -85,13 +97,37 @@
       } else {
         segments = Array.from(text.matchAll(/\s+|[\p{L}\p{N}\p{M}]+|[^\s]/gu), match => ({ index: match.index, segment: match[0] }));
       }
-      const probe = kind === 'end' ? Math.max(0, offset - 1) : Math.min(offset, Math.max(0, text.length - 1));
+      let hitOffset = null;
+      if (exact) {
+        // A caret can fall on either side of a glyph. Confirm the glyph under
+        // the pointer before segmenting, rather than guessing from caret affinity.
+        for (const probe of [offset, offset - 1]) {
+          const part = positions.find(part => probe >= part.from && probe < part.to);
+          if (!part) continue;
+          const local = probe - part.from;
+          const glyph = document.createRange(); glyph.setStart(part.node, local); glyph.setEnd(part.node, local + 1);
+          if (Array.from(glyph.getClientRects()).some(rect => x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom)) { hitOffset = probe; break; }
+        }
+        if (hitOffset === null) return null;
+      }
+      const probe = exact ? hitOffset : kind === 'end' ? Math.max(0, offset - 1) : Math.min(offset, Math.max(0, text.length - 1));
       const segment = segments.find(part => probe >= part.index && probe < part.index + part.segment.length);
+      if (exact && (!segment || !/\S/u.test(segment.segment))) return null;
       if (segment) offset = kind === 'start' ? segment.index : segment.index + segment.segment.length;
       for (const part of positions) {
         if (offset >= part.from && offset <= part.to) return { node: part.node, offset: offset - part.from };
       }
       return null;
+    }
+    function editable(node) {
+      let element = node?.nodeType === 1 ? node : node?.parentElement;
+      if (element?.closest('input,textarea,select')) return true;
+      for (; element; element = element.parentElement) {
+        const value = element.getAttribute('contenteditable')?.toLowerCase();
+        if (value === 'false') return false;
+        if (value === '' || value === 'true' || value === 'plaintext-only') return true;
+      }
+      return document.designMode?.toLowerCase() === 'on';
     }
     function boundaryRange() {
       if (current?.range) return current.range.cloneRange();
@@ -193,7 +229,7 @@
       firstRange.collapse(true); lastRange.collapse(false);
       marker('start', firstRange.getBoundingClientRect()); const last = lastRange.getBoundingClientRect(); marker('end', { left: last.left, top: last.bottom });
     }
-    function update(next, message) { revision++; clearOverlay(); current = next; paint(); emit(message); }
+    function update(next, message) { contextCandidate = null; revision++; clearOverlay(); current = next; paint(); emit(message); }
     function cancelRefresh() {
       clearTimeout(refreshTimer); clearTimeout(refreshDeadline);
       refreshTimer = refreshDeadline = null;
@@ -205,7 +241,7 @@
       return nodes.length === autoScope.nodes.length && nodes.every((node, index) => node === autoScope.nodes[index]);
     }
     function reset() {
-      revision++; clearOverlay();
+      contextCandidate = null; revision++; clearOverlay();
       stopDrag(false, true); current = null; all = []; start = end = -1;
       choosing = null; pendingStart = null; autoScope = null; clear();
     }
@@ -269,6 +305,31 @@
     window.addEventListener('scroll', paint, true); window.addEventListener('resize', paint);
     return {
       onChange(fn) { listener = fn; }, state,
+      captureContext(event) {
+        contextCandidate = null;
+        if (closed || drag || choosing || (trusted && !event.isTrusted) || !state().valid) return false;
+        const path = event.composedPath();
+        const boundaryBadge = Object.values(handles).some(label => path.includes(label));
+        if (!boundaryBadge && path.some(node => node.dataset?.inkport)) return false;
+        // Boundary badges can cover the clicked word after a previous move.
+        // Only our own badges allow reading through to the original source.
+        const target = boundaryBadge ? withoutBoundaryBadges(() => document.elementFromPoint(event.clientX, event.clientY)) : event.target;
+        if (!target || target.closest?.('[data-inkport]') || editable(target)) return false;
+        const index = blockAt(target, event.clientX, event.clientY);
+        if (index < 0) return false;
+        const first = pointBoundary(index, event.clientX, event.clientY, 'start', true);
+        const last = pointBoundary(index, event.clientX, event.clientY, 'end', true);
+        if (!first || !last || editable(first.node) || editable(last.node)) return false;
+        contextCandidate = { index, first, last, target, revision, snapshot: D.snapshot([all[index]]) };
+        return true;
+      },
+      applyContext(kind) {
+        const candidate = contextCandidate; contextCandidate = null;
+        if (!candidate || closed || drag || choosing || !['start','end'].includes(kind) ||
+            candidate.revision !== revision || !state().valid || !candidate.snapshot.valid() ||
+            editable(candidate.target) || editable(candidate.first.node) || editable(candidate.last.node)) return false;
+        return setBoundary(candidate.index, kind === 'start' ? candidate.first : candidate.last, kind);
+      },
       prepareOverlay(requestId, resume = false) {
         if (!state().valid) throw Error('Vùng gốc đã thay đổi.');
         if (resume && overlaySegments) {
@@ -289,6 +350,7 @@
       },
       command(command) {
         if (closed) return;
+        contextCandidate = null;
         stopDrag(true, true);
         if (command === 'detect') detect();
         if (command === 'start' || command === 'end') { if (!all.length) all = D.blocks(); choosing = command; emit(`Bấm vào từ để đặt mốc ${command === 'start' ? 'đầu' : 'cuối'}.`); }

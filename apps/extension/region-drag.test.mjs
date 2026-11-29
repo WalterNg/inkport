@@ -203,3 +203,109 @@ test('Vùng chỉ có khoảng trắng không gây lỗi hoặc làm dừng kéo
   assert.equal(s.state().text,'alpha');assert.equal(s.frames.size,1);assert.equal(s.changes.at(-1).error,true);
   s.pointer(s.w.document,'pointercancel');assert.equal(s.state().valid,true);
 });
+
+test('Context menu uses the glyph under either caret half, preserves opposite offset and source nodes', t => {
+  for (const affinity of [0,1,2]) {
+    const s=setup(t),p=s.paragraphs[2];p.innerHTML='alpha <b>be</b><i>ta</i> gamma delta';
+    const nodes=[p.firstChild,p.querySelector('b').firstChild,p.querySelector('i').firstChild,p.lastChild];
+    const range=s.w.document.createRange();range.setStart(nodes[0],2);range.setEnd(nodes[3],9);
+    const selection=s.w.getSelection();selection.removeAllRanges();selection.addRange(range);s.region.command('selection');
+    s.w.document.caretPositionFromPoint=()=>({offsetNode:affinity===2?nodes[0]:nodes[1],offset:affinity===2?nodes[0].length:affinity});
+    s.w.Range.prototype.getClientRects=function(){return this.startContainer===nodes[1]&&this.startOffset===0&&this.endOffset===1?[{left:10,right:20,top:10,bottom:20}]:[]};
+    const event={target:p,clientX:affinity?18:12,clientY:15,composedPath:()=>[p]};
+    const before=s.state();assert.equal(s.region.captureContext(event),true);assert.equal(s.state().text,before.text);
+    assert.equal(s.region.applyContext('start'),true);assert.equal(s.state().text,'beta gamma de');
+    assert.deepEqual([...p.childNodes],[nodes[0],p.querySelector('b'),p.querySelector('i'),nodes[3]]);
+    assert.equal(s.region.applyContext('end'),false);
+    // Set the end at the left half of the first glyph: it still includes all of beta.
+    assert.equal(s.region.captureContext(event),true);assert.equal(s.region.applyContext('end'),true);assert.equal(s.state().text,'beta');
+  }
+});
+
+test('Context candidates reject blank, editable, InkPort UI, stale snapshots, revisions and closed sessions', t => {
+  const s=setup(t),p=s.paragraphs[2];p.textContent='alpha beta gamma delta';s.region.command('detect');
+  const node=p.firstChild;
+  s.w.document.caretPositionFromPoint=()=>({offsetNode:node,offset:7});
+  s.w.Range.prototype.getClientRects=function(){return this.startContainer===node&&this.startOffset===7&&this.endOffset===8?[{left:10,right:20,top:10,bottom:20}]:[]};
+  const event={target:p,clientX:15,clientY:15,composedPath:()=>[p]};
+  const before=s.state().text;
+  assert.equal(s.region.captureContext(event),true);
+  assert.equal(s.region.captureContext({...event,clientX:99}),false);assert.equal(s.region.applyContext('start'),false);
+  p.contentEditable='true';assert.equal(s.region.captureContext(event),false);p.removeAttribute('contenteditable');
+  assert.equal(s.region.captureContext({...event,composedPath:()=>[s.handle('start')]}),false);
+  assert.equal(s.region.captureContext(event),true);node.textContent+=' changed';assert.equal(s.region.applyContext('start'),false);
+  node.textContent='alpha beta gamma delta';s.region.command('detect');
+  assert.equal(s.region.captureContext(event),true);s.region.command('detect');assert.equal(s.region.applyContext('start'),false);
+  assert.equal(s.region.captureContext(event),true);s.region.close();assert.equal(s.region.applyContext('start'),false);
+  assert.ok(before.includes('alpha'));
+});
+
+test('Context word segmentation includes CJK and rejects reversed bounds without changing the region', t => {
+  const s=setup(t),p=s.paragraphs[2];p.textContent='他慢慢打开房门，然后走进房间。';s.w.document.documentElement.lang='zh';s.region.command('detect');
+  const part=Array.from(new Intl.Segmenter('zh',{granularity:'word'}).segment(p.textContent)).find(part=>part.isWordLike&&part.index>4);
+  s.w.document.caretPositionFromPoint=()=>({offsetNode:p.firstChild,offset:part.index+1});
+  s.w.Range.prototype.getClientRects=function(){return this.startContainer===p.firstChild&&this.startOffset===part.index&&this.endOffset===part.index+1?[{left:10,right:20,top:10,bottom:20}]:[]};
+  const event={target:p,clientX:15,clientY:15,composedPath:()=>[p]};
+  assert.equal(s.region.captureContext(event),true);assert.equal(s.region.applyContext('start'),true);
+  assert.ok(s.state().text.startsWith(p.textContent.slice(part.index)));
+  assert.equal(s.region.captureContext(event),true);assert.equal(s.region.applyContext('end'),true);assert.equal(s.state().text,part.segment);
+  // End at an earlier word than the current start.
+  s.w.document.caretPositionFromPoint=()=>({offsetNode:p.firstChild,offset:1});
+  s.w.Range.prototype.getClientRects=function(){return this.startOffset===0&&this.endOffset===1?[{left:10,right:20,top:10,bottom:20}]:[]};
+  const before=s.state();assert.equal(s.region.captureContext(event),true);assert.equal(s.region.applyContext('end'),false);
+  assert.equal(s.state().text,before.text);assert.equal(s.state().revision,before.revision);assert.equal(s.changes.at(-1).error,true);
+});
+
+test('Context respects noneditable islands and rechecks inherited editability before applying', t => {
+  const s=setup(t),p=s.paragraphs[2];p.textContent='alpha beta gamma delta';s.region.command('detect');
+  const node=p.firstChild,parent=p.parentElement;
+  s.w.document.caretPositionFromPoint=()=>({offsetNode:node,offset:7});
+  s.w.Range.prototype.getClientRects=function(){return this.startContainer===node&&this.startOffset===7&&this.endOffset===8?[{left:10,right:20,top:10,bottom:20}]:[]};
+  const event={target:p,clientX:15,clientY:15,composedPath:()=>[p,parent]};
+  parent.setAttribute('contenteditable','true');p.setAttribute('contenteditable','false');
+  assert.equal(s.region.captureContext(event),true);assert.equal(s.region.applyContext('start'),true);
+  assert.ok(s.state().text.startsWith('beta gamma delta'));
+  parent.removeAttribute('contenteditable');p.removeAttribute('contenteditable');
+  assert.equal(s.region.captureContext(event),true);const before=s.state();
+  parent.setAttribute('contenteditable','true');
+  assert.equal(s.region.applyContext('end'),false);assert.equal(s.state().text,before.text);assert.equal(s.state().revision,before.revision);
+  assert.equal(s.region.captureContext(event),false);
+});
+
+test('Repeated context commands resolve original words beneath either owned boundary badge', t => {
+  const s=setup(t),p=s.paragraphs[2];p.textContent='alpha beta gamma delta';s.region.command('detect');
+  assert.equal(s.handle('start').style.transform,'translateY(-100%)');
+  assert.equal(s.handle('end').style.transform,'none');
+  const node=p.firstChild;let offset=7;
+  s.w.document.caretPositionFromPoint=()=>({offsetNode:node,offset});
+  s.w.Range.prototype.getClientRects=function(){return this.startContainer===node&&this.startOffset===offset&&this.endOffset===offset+1?[{left:10,right:20,top:10,bottom:20}]:[]};
+  const event=target=>({target,clientX:15,clientY:15,composedPath:()=>[target,s.w.document.documentElement]});
+  assert.equal(s.region.captureContext(event(p)),true);assert.equal(s.region.applyContext('start'),true);
+  s.w.document.elementFromPoint=()=>{
+    for(const kind of ['start','end']) assert.equal(s.handle(kind).style.pointerEvents,'none');
+    return p;
+  };
+  for(const [kind,at,expected] of [['end',18,'beta gamma delta'],['start',12,'gamma delta'],['end',12,'gamma'],['start',7,'beta gamma'],['end',18,'beta gamma delta']]) {
+    offset=at;const badge=s.handle(kind);
+    assert.equal(s.region.captureContext(event(badge)),true,kind+' must resolve source under badge');
+    assert.equal(badge.style.pointerEvents,'auto');assert.equal(s.region.applyContext(kind),true);assert.equal(s.state().text,expected);
+    assert.equal(p.firstChild,node);assert.equal(node.textContent,'alpha beta gamma delta');
+  }
+  const foreign=s.w.document.createElement('div');foreign.dataset.inkport='panel';s.w.document.body.append(foreign);
+  assert.equal(s.region.captureContext(event(foreign)),false);foreign.remove();
+});
+
+test('Context menu accepts punctuation like CJK full stop while still rejecting whitespace', t => {
+  const s=setup(t),p=s.paragraphs[2];p.textContent='他已经长大了，稚嫩可爱。 下一句';s.w.document.documentElement.lang='zh';s.region.command('detect');
+  const node=p.firstChild;
+  const periodAt=p.textContent.indexOf('。'),spaceAt=p.textContent.indexOf(' ');
+  let offset=periodAt;
+  s.w.document.caretPositionFromPoint=()=>({offsetNode:node,offset});
+  s.w.Range.prototype.getClientRects=function(){return this.startContainer===node&&this.startOffset===offset&&this.endOffset===offset+1?[{left:10,right:20,top:10,bottom:20}]:[]};
+  const event={target:p,clientX:15,clientY:15,composedPath:()=>[p]};
+  assert.equal(s.region.captureContext(event),true);
+  assert.equal(s.region.applyContext('end'),true);
+  assert.ok(s.state().text.endsWith('他已经长大了，稚嫩可爱。'));
+  offset=spaceAt;
+  assert.equal(s.region.captureContext(event),false);
+});

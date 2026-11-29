@@ -135,3 +135,28 @@ test('pause after validation while headers are pending unlocks and resumes from 
   const retry=s.ui.send({type:'translate',requestId:'retry',resume:true,input:overlayInput});await tick();
   assert.equal(JSON.parse(h.calls[1][1].body).paragraphs.length,3);headers(new Response('{"type":"error","message":"test end"}\n'));await retry;s.ui.close();
 });
+
+test('native menu install/startup is idempotent and only authenticated latest tab/frame candidate dispatches', async()=>{
+  const h=workerHarness();await Promise.all([h.handlers.installed(),h.handlers.startup()]);
+  assert.equal(h.chrome.contextMenus.items.size,3);
+  const root=h.chrome.contextMenus.items.get('inkport-boundary');assert.equal(root.title,'InkPort');
+  assert.deepEqual(Array.from(root.contexts),['page','selection','link']);assert.ok(!('icons' in root));
+  const s=h.session(),other=h.session(10),url='https://novel.example/chapter';
+  s.setRegion({valid:true,revision:1,text:'test',count:1});other.setRegion({valid:true,revision:1,text:'test',count:1});
+  const token='a'.repeat(32);
+  const candidate=()=>s.page.send({type:'contextCandidate',token,pageURL:url});
+  const click=(info={},tab={id:9,url})=>h.handlers.contextClick({menuItemId:'inkport-boundary-start',frameId:0,pageUrl:url,...info},tab);
+  const commands=()=>s.page.events.filter(event=>event.type==='contextBoundary');
+  for(const info of [{frameId:2},{editable:true},{mediaType:'image'},{pageUrl:'https://other.test/'},{menuItemId:'unknown'}]) {
+    candidate();click(info);assert.equal(commands().length,0);click();assert.equal(commands().length,0);
+  }
+  candidate();click({}, {id:10,url});assert.equal(commands().length,0);
+  s.ui.send({type:'contextCandidate',token,pageURL:url});s.page.send({type:'contextBoundary',kind:'start',token});assert.equal(commands().length,0);
+  candidate();s.page.send({type:'contextCandidate',token:null});click();assert.equal(commands().length,0);
+  candidate();s.setRegion({valid:true,revision:2,text:'test',count:1});click();assert.equal(commands().length,0);
+  candidate();click();assert.equal(commands().length,1);assert.equal(commands()[0].kind,'start');click();assert.equal(commands().length,1);
+  // Same-document navigation: the port URL stays old, the fresh candidate is current.
+  const next=url+'#next';s.page.send({type:'contextCandidate',token,pageURL:next});click({pageUrl:next},{id:9,url:next});assert.equal(commands().length,2);
+  assert.equal(h.calls.length,0);s.ui.close();other.ui.close();
+  click();assert.equal(commands().length,2);
+});

@@ -724,3 +724,12 @@ test('typing a text result refreshes the discard warning before switching modes'
   s.$('mode-text').click();assert.equal(s.$('output').value,'Bản nháp nhập tay');
   s.$('mode-overlay').click();assert.equal(s.$('output').value,'');assert.equal(s.$('compact-status').textContent,'');s.mounted.close();
 });
+
+test('successful region messages preserve unrelated backend error notices', () => {
+  const s=setup();
+  s.receive({type:'error',operation:'status',message:'Backend unavailable'});
+  const before=s.$('notice').textContent;
+  s.region.command('start');
+  assert.equal(s.$('notice').textContent,before);assert.equal(s.$('notice').classList.contains('error'),true);
+  s.mounted.close();
+});

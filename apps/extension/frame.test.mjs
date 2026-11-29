@@ -138,3 +138,61 @@ test('production page→worker→iframe pauses repeatedly, preserves overlay ide
   assert.equal($('translation-progress-wrap').hidden,true);assert.equal(streams.length,4);
   ui.__inkportClose(); await until(()=>page.document.querySelectorAll('[data-inkport]').length===0);
 });
+
+test('production native boundary route requires trusted capture, refreshes preview and aborts without inference restart', async t=>{
+  let upstream;
+  const h=workerHarness(async(url,options)=>{
+    if(url.endsWith('/models'))return Response.json({models:[{slug:'test',name:'Test'}]});
+    if(url.endsWith('/status'))return Response.json({enabled:true});
+    upstream=options.signal;return new Response(new ReadableStream({start(){}}));
+  });
+  const page=new Window({url:'https://novel.example/chapter',settings:{disableIframePageLoading:true}});
+  page.document.body.innerHTML=source['fixtures/chapter.html'];page.setInterval=()=>1;page.clearInterval=()=>{};
+  page.chrome={runtime:runtime(h,{id:h.id,tab:{id:9},frameId:0,url:'https://novel.example/chapter'})};
+  let capture, invalidate;const windowAdd=page.addEventListener.bind(page);
+  page.addEventListener=(type,fn,...rest)=>{if(type==='pointerdown')invalidate=fn;return windowAdd(type,fn,...rest)};
+  const add=page.document.addEventListener.bind(page.document);
+  page.document.addEventListener=(type,fn,...rest)=>{if(type==='contextmenu')capture=fn;return add(type,fn,...rest)};
+  ['detector.js','paragraphs.js','overlay.js','region.js','content.js'].forEach(name=>page.eval(source[name]));
+  await until(()=>page.document.querySelector('iframe[data-inkport]'));
+  const ui=new Window({url:h.chrome.runtime.getURL('panel.html')});ui.setInterval=()=>1;ui.clearInterval=()=>{};
+  t.after(async()=>{page.__inkportClose?.();await page.happyDOM.abort();await ui.happyDOM.abort()});
+  ui.Option=function(text,value){const option=ui.document.createElement('option');option.textContent=text;option.value=value;return option};
+  ui.chrome={runtime:runtime(h,{id:h.id,tab:{id:9},frameId:1,url:h.chrome.runtime.getURL('panel.html')})};ui.eval(source['panel.js']);ui.eval(source['frame.js']);
+  const $=id=>ui.document.querySelector('[data-inkport=panel]').shadowRoot.getElementById(id);
+  await until(()=>!$('translate').disabled);
+  const p=page.document.querySelectorAll('#chapter p')[2];p.textContent='alpha beta gamma delta';
+  await until(()=>$('source').value.includes(p.textContent)&&!$('translate').disabled);
+  const node=p.firstChild;let offset=7;
+  page.document.caretPositionFromPoint=()=>({offsetNode:node,offset});
+  page.Range.prototype.getClientRects=function(){return this.startContainer===node&&this.startOffset===offset&&this.endOffset===offset+1?[{left:10,right:20,top:10,bottom:20}]:[]};
+  const click=kind=>h.handlers.contextClick({menuItemId:'inkport-boundary-'+kind,frameId:0,pageUrl:page.location.href},{id:9,url:page.location.href});
+  const target=()=>capture({target:p,clientX:15,clientY:15,isTrusted:true,composedPath:()=>[p]});
+  const before=$('source').value;
+  const synthetic=new page.MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:15,clientY:15});p.dispatchEvent(synthetic);
+  assert.equal(synthetic.defaultPrevented,false);click('start');await tick();assert.equal($('source').value,before);
+  target();invalidate({type:'pointerdown',isTrusted:true});click('start');await tick();assert.equal($('source').value,before);
+  for (const [element,type] of [[p.parentElement,'scroll'],[page.document,'scroll'],[page,'resize']]) {
+    target();element.dispatchEvent(new page.Event(type));click('start');await tick();assert.equal($('source').value,before,type);
+  }
+  $('reading-mode').value='overlay';$('reading-mode').onchange();$('translate').onclick({isTrusted:true});await until(()=>upstream);
+  target();assert.equal($('source').value,before);click('start');
+  await until(()=>upstream.aborted);await until(()=>$('source').value.startsWith('beta gamma delta'));
+  assert.equal(h.calls.filter(([url])=>url.endsWith('/translate')).length,1);
+  assert.equal($('quick-translate').textContent,'Dịch');assert.equal(page.document.querySelectorAll('[data-inkport=overlay]').length,0);
+  offset=1;target();const selected=$('source').value;click('end');await until(()=>$('notice').textContent.includes('Mốc đầu phải trước'));
+  assert.equal($('source').value,selected);assert.equal($('notice').classList.contains('error'),true);
+  // A same-document URL change gets a fresh target and still reaches the UI.
+  page.history.pushState(null,'','#next');offset=13;target();click('end');await until(()=>$('source').value==='beta gamma');
+  assert.ok(!$('notice').textContent.includes('Mốc đầu phải trước'));
+  assert.equal($('notice').classList.contains('error'),false);
+  // Fresh native captures on badges must work repeatedly after each update.
+  page.document.elementFromPoint=()=>p;
+  for (const [kind,at,expected] of [['end',7,'beta'],['end',13,'beta gamma'],['start',1,'alpha beta gamma']]) {
+    offset=at;const badge=page.document.querySelector(`[data-boundary=${kind}]`);
+    invalidate({type:'pointerdown',isTrusted:true});
+    capture({target:badge,clientX:15,clientY:15,isTrusted:true,composedPath:()=>[badge,page.document.documentElement]});
+    click(kind);await until(()=>$('source').value===expected);
+  }
+  assert.equal(h.calls.filter(([url])=>url.endsWith('/translate')).length,1);
+});

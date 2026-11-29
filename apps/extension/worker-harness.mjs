@@ -7,11 +7,13 @@ export function workerHarness(request = async url => Response.json(url.endsWith(
   const handlers = {}, calls = [], writes = [], storage = { pairingKey: 'secret-key', prompts: {} }, id = 'a'.repeat(32);
   let storageFailure = false;
   const chrome = { runtime: { id, getURL: p => `chrome-extension://${id}/${p}`,
+    onInstalled: { addListener: fn => handlers.installed = fn }, onStartup: { addListener: fn => handlers.startup = fn },
     onMessage: { addListener: fn => handlers.message = fn }, onConnect: { addListener: fn => handlers.connect = fn } },
     storage: { local: { setAccessLevel: async v => writes.push(v),
       get: async key => { if (storageFailure) throw Error('storage failed'); return { [key]: structuredClone(storage[key]) }; },
       remove: async key => { if (storageFailure) throw Error('storage failed'); delete storage[key]; },
       set: async value => { if (storageFailure) throw Error('storage failed'); await tick(); Object.assign(storage, structuredClone(value)); writes.push(value); } } },
+    contextMenus: { items: new Map(), async removeAll() { this.items.clear(); }, create(item) { if (this.items.has(item.id)) throw Error('duplicate menu'); this.items.set(item.id, item); }, onClicked: { addListener: fn => handlers.contextClick = fn } },
     action: { onClicked: { addListener: fn => handlers.action = fn } }, scripting: { insertCSS: async () => {}, executeScript: async () => {} } };
   vm.runInNewContext(paragraphs + '\n' + code, { importScripts() {}, chrome, AbortController, AbortSignal, TextDecoder, setInterval: () => 1, clearInterval() {}, setTimeout, clearTimeout, URL,
     fetch: async (...args) => { calls.push(args); return request(...args); } });

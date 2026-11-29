@@ -2,19 +2,37 @@
   if (globalThis.__inkportClose) { globalThis.__inkportClose(); return; }
   const region = globalThis.InkportRegion({ trusted: true, production: true });
   const port = chrome.runtime.connect({ name: 'inkport-page' });
-  let frame = null, closed = false, loadTimer = null;
+  let frame = null, closed = false, loadTimer = null, contextToken = null, contextURL = null;
   const send = event => { if (!closed) try { port.postMessage(event); } catch { close(); } };
   function close() {
     if (closed) return; closed = true;
     clearInterval(heartbeat); clearTimeout(loadTimer); observer.disconnect(); region.close();
     window.removeEventListener('pagehide', close);
+    document.removeEventListener('contextmenu', captureContext, true);
+    window.removeEventListener('pointerdown', invalidateContext, true);
+    window.removeEventListener('scroll', invalidateContext, true); window.removeEventListener('resize', invalidateContext); contextToken = null;
     try { port.postMessage({ type: 'close' }); port.disconnect(); } catch {}
     frame?.remove(); globalThis.__inkportClose = null;
   }
   const heartbeat = setInterval(() => send({ type: 'heartbeat' }), 20000);
   const observer = new MutationObserver(() => { if (frame && !frame.isConnected) close(); });
   observer.observe(document.documentElement, { childList: true, subtree: true });
-  region.onChange(event => send(event));
+  function invalidateContext(event) {
+    if (event.type === 'pointerdown' && !event.isTrusted) return;
+    if (!contextToken) return;
+    contextToken = null; contextURL = null;
+    send({ type: 'contextCandidate', token: null });
+  }
+  window.addEventListener('pointerdown', invalidateContext, true);
+  window.addEventListener('scroll', invalidateContext, true); window.addEventListener('resize', invalidateContext);
+  function captureContext(event) {
+    contextToken = null; contextURL = null;
+    const ready = region.captureContext(event);
+    if (ready) { contextToken = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join(''); contextURL = location.href; }
+    send({ type: 'contextCandidate', token: contextToken, pageURL: contextURL });
+  }
+  document.addEventListener('contextmenu', captureContext, true);
+  region.onChange(event => { contextToken = null; send(event); });
   port.onDisconnect.addListener(close);
   port.onMessage.addListener(event => {
     if (closed) return;
@@ -32,6 +50,11 @@
       }, 10000);
     }
     if (event.type === 'uiReady') clearTimeout(loadTimer);
+    if (event.type === 'contextBoundary') {
+      const valid = contextToken && event.token === contextToken && contextURL === location.href;
+      contextToken = null;
+      if (valid) region.applyContext(event.kind);
+    }
     if (event.type === 'regionCommand') region.command(event.command);
     if (event.type === 'validate') {
       try { send({ type: 'validated', requestId: event.requestId, ...region.state(), ...(event.mode === 'overlay' ? { paragraphs: region.prepareOverlay(event.requestId, event.resume === true) } : {}) }); }

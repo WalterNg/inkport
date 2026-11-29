@@ -4,6 +4,29 @@ const storageReady = chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED
 const optionsURL = chrome.runtime.getURL('options.html');
 const panelURL = chrome.runtime.getURL('panel.html');
 const pages = new Map();
+const contextItems = { 'inkport-boundary-start': 'start', 'inkport-boundary-end': 'end' };
+let menuQueue = Promise.resolve();
+function registerContextMenus() {
+  // Serialize startup/install so Chrome never sees duplicate item IDs.
+  menuQueue = menuQueue.catch(() => {}).then(async () => {
+    await chrome.contextMenus.removeAll();
+    const shared = { contexts: ['page','selection','link'], documentUrlPatterns: ['http://*/*','https://*/*'] };
+    chrome.contextMenus.create({ ...shared, id: 'inkport-boundary', title: 'InkPort' });
+    for (const [id, kind] of Object.entries(contextItems)) chrome.contextMenus.create({ ...shared, id, parentId: 'inkport-boundary', title: kind === 'start' ? 'Chuyển Đầu đến đây' : 'Chuyển Cuối đến đây' });
+  });
+  return menuQueue;
+}
+chrome.runtime.onInstalled.addListener(registerContextMenus);
+chrome.runtime.onStartup.addListener(registerContextMenus);
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  const record = pages.get(tab?.id);
+  if (!record || record.closed) return;
+  const token = record.contextToken; record.contextToken = null;
+  const kind = Object.hasOwn(contextItems, info.menuItemId) ? contextItems[info.menuItemId] : null;
+  if (!kind || !token || info.frameId !== 0 || info.editable || info.mediaType ||
+      info.pageUrl !== record.contextURL || tab.url !== info.pageUrl || !record.region?.valid) return;
+  post(record.page, { type: 'contextBoundary', kind, token });
+});
 let saveQueue = Promise.resolve();
 let pairingGeneration = 0, pairingQueue = Promise.resolve(), pairingAbort = new AbortController();
 function persistPairing(job) { const result = pairingQueue.catch(() => {}).then(job); pairingQueue = result; return result; }
@@ -166,10 +189,15 @@ chrome.runtime.onConnect.addListener(port => {
     port.onDisconnect.addListener(() => dispose(record));
     port.onMessage.addListener(message => {
       if (record.closed || !message) return;
+      if (message.type === 'contextCandidate') {
+        record.contextToken = typeof message.token === 'string' && /^[a-f0-9]{32}$/.test(message.token) && record.region?.valid && typeof message.pageURL === 'string' && /^https?:\/\//.test(message.pageURL) ? message.token : null;
+        record.contextURL = record.contextToken ? message.pageURL : null;
+      }
       if (message.type === 'heartbeat') { record.lastBeat = Date.now(); post(record.ui, { type: 'heartbeat' }); }
       if (message.type === 'region' || message.type === 'validated') {
         const region = { type: 'region', revision: message.revision, text: typeof message.text === 'string' ? message.text : '', count: Number(message.count) || 0,
           ...(message.type === 'validated' && Array.isArray(message.paragraphs) ? {paragraphs: message.paragraphs} : {}), valid: message.valid === true, message: typeof message.message === 'string' ? message.message : '', error: Boolean(message.error) };
+        if (message.type === 'region') record.contextToken = null;
         if (message.type === 'region' && (!region.valid || region.revision !== record.region?.revision || region.text !== record.region?.text)) { record.session = null; record.controller?.abort(); }
         record.region = region;
         if (message.type === 'validated' && record.validation?.requestId === message.requestId) record.validation.resolve(region);

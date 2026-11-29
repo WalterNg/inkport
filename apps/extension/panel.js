@@ -174,7 +174,8 @@
     const pendingSaves = new Map();
     const selectedPrompt = () => overlaySession ? {name: overlaySession.promptName, text: overlaySession.instructions} : Object.hasOwn(prompts, $('saved').value) ? { name: $('saved').value, text: prompts[$('saved').value] } : { name: defaultPrompt.name, text: prompts[defaultPrompt.name] };
     const send = (type, data = {}) => { const requestId = String(++request); transport.send({ type, requestId, ...data }); return requestId; };
-    function notice(text, error = false, target = 'notice') { const severity = error === 'warning' ? 'warning' : error ? 'error' : ''; $(target).textContent = text; $(target).className = severity ? 'notice ' + severity : 'notice'; if (target === 'notice') { $('compact-status').textContent = text; $('compact-status').className = severity; } }
+    let regionError = null;
+    function notice(text, error = false, target = 'notice') { if (target === 'notice') regionError = null; const severity = error === 'warning' ? 'warning' : error ? 'error' : ''; $(target).textContent = text; $(target).className = severity ? 'notice ' + severity : 'notice'; if (target === 'notice') { $('compact-status').textContent = text; $('compact-status').className = severity; } }
     function outputCount() { $('output-count').textContent = `${Array.from($('output').value).length} ký tự`; }
     $('output').oninput = () => { outputCount(); controls(); };
     let progressStatus = 'idle';
@@ -230,6 +231,8 @@
       regionState = event; $('source').value = event.text || ''; $('region').textContent = `${(event.text || '').length} ký tự`;
       if (busy && !event.valid) { canceled = true; if (!discarded) progress('canceled'); send('cancel'); }
       controls();
+      if (event.error && event.message) { notice(event.message, true); regionError = event.message; }
+      else if (event.valid && regionError && $('notice').textContent === regionError) notice(event.message || '');
     }
     region.onChange(regionEvent);
     function templateButton() { $('template-create').textContent = Object.hasOwn(prompts, $('template-name').value.trim()) ? 'Cập nhật prompt mẫu' : 'Tạo prompt mẫu'; }
