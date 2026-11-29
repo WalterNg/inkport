@@ -34,7 +34,7 @@ test('manual markers reject inverted endpoints and preview matches accepted new 
 });
 test('cancel followed by done unlocks controls while never claiming completion', () => {
   const s = setup(); s.$('translate').click(); s.receive({ type: 'delta', text: 'bản nháp' }); s.$('cancel').click(); s.receive({ type: 'done' });
-  assert.equal(s.$('translate').disabled, false); assert.equal(s.$('output').value, 'bản nháp'); assert.match(s.$('notice').textContent, /chưa hoàn tất/); s.mounted.close();
+  assert.equal(s.$('translate').disabled, false); assert.equal(s.$('output').value, 'bản nháp'); assert.equal(s.$('notice').textContent, 'Đã hủy. Bản nháp được giữ.'); assert.equal(s.$('notice').className, 'notice warning'); s.mounted.close();
 });
 test('DOM change blocks stale translation and close removes highlights/markers', async () => {
   const s = setup(); s.doc.querySelector('#chapter p').textContent += ' đổi DOM';
@@ -582,4 +582,17 @@ test('thanh ba chế độ chọn bằng biểu tượng, khóa khi dịch và t
   s.$('mode-text').click();assert.equal(s.$('reading-mode').value,'overlay');
   s.receive({type:'done'});s.$('mode-text').click();assert.equal(s.$('reading-mode').value,'text');
   assert.equal(s.$('collapse').getAttribute('aria-expanded'),'true');assert.equal(s.$('mode-caption'),null);s.mounted.close();
+});
+
+test('dịch trực tiếp ẩn hai ô, hiện phần trăm độ che và phục hồi bản nháp khi về văn bản', () => {
+  const s=setup({production:true});s.$('output').value='Bản nháp';
+  s.$('mode-overlay').click();s.$('collapse').click();
+  assert.equal(s.$('source-section').hidden,true);assert.equal(s.$('translation-result').hidden,true);
+  assert.equal(s.$('overlay-off'),null);assert.equal(s.$('overlay-opacity-value').textContent,'94%');
+  s.$('overlay-opacity').value='65';s.$('overlay-opacity').oninput();
+  assert.equal(s.$('overlay-opacity-value').textContent,'65%');
+  assert.equal(s.messages.filter(m=>m.type==='overlaySettings').at(-1).opacity,.65);
+  s.$('settings-tab').click();s.$('translation-tab').click();assert.equal(s.$('translation-result').hidden,true);
+  s.$('mode-text').click();assert.equal(s.$('source-section').hidden,false);assert.equal(s.$('translation-result').hidden,false);
+  assert.equal(s.$('output').value,'Bản nháp');s.mounted.close();
 });

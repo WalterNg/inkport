@@ -95,6 +95,6 @@ test('production overlay streams complete page paragraphs and clean iframe outpu
   streams[0].push({type:'done'});streams[0].close(); await until(()=>$('cancel').disabled); assert.match($('notice').textContent,/hoàn chỉnh/); assert.ok(!$('output').value.includes('"runs"'));
   translate();await until(()=>streams.length===2); streams[1].push({type:'delta',text:JSON.stringify(record(streams[1],0))+'\n'}); await until(()=>page.document.querySelectorAll('[data-inkport=overlay]').length===1);
   const draft=$('output').value; $('cancel').click(); streams[1].push({type:'delta',text:JSON.stringify(record(streams[1],1))+'\n'}); streams[1].push({type:'done'});streams[1].close();
-  await until(()=>$('cancel').disabled); assert.equal($('output').value,draft); assert.equal(page.document.querySelectorAll('[data-inkport=overlay]').length,1); assert.match($('notice').textContent,/chưa hoàn tất/);
+  await until(()=>$('cancel').disabled); assert.equal($('output').value,draft); assert.equal(page.document.querySelectorAll('[data-inkport=overlay]').length,1); assert.equal($('notice').textContent,'Đã hủy. Bản nháp được giữ.'); assert.equal($('notice').className,'notice warning');
   ui.__inkportClose(); await until(()=>page.document.querySelectorAll('[data-inkport]').length===0);
 });
