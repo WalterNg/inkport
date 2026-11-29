@@ -20,15 +20,34 @@ Mặc định chỉ kiểm tra và nhắc bằng tiếng Việt. Lời nhắc kh
 - **Còn thay đổi chưa commit:** nhắc hoàn tất kiểm tra và commit phần cần phát hành trước. Không coi HEAD hiện tại là phiên bản đã chứa những thay đổi đó, không đưa lệnh gắn tag như thể đã sẵn sàng.
 - **Đang ở nhánh khác master hoặc detached HEAD:** nêu nhánh hiện tại và nhắc đưa commit cần phát hành vào master trước; không tự checkout/merge và không hướng dẫn push một master chưa chứa thay đổi.
 - **Master chưa đồng bộ hoặc remote chưa xác minh:** nêu phần chưa biết/cần đồng bộ. Lệnh push thông thường không dùng force; không khẳng định sẽ thành công nếu chưa xác minh lịch sử remote.
-- **Tag chưa có cả local lẫn remote, master và version đã sẵn sàng:** đưa ba lệnh cụ thể theo thứ tự: push `master` lên `origin`, tạo annotated tag theo version root với thông điệp `InkPort <tag>`, rồi push đúng tag đó lên `origin`.
-- **Tag local đã ở HEAD, remote chưa có:** bỏ bước tạo lại tag; chỉ nhắc push master và push tag hiện có.
-- **Tag remote đã trỏ đúng HEAD:** không nhắc tạo/push lại tag. Nếu người dùng chờ file tải, hướng tới lần chạy Actions/Release của tag đó thay vì khẳng định bộ cài đã được công bố.
-- **Tag đã trỏ một commit khác, hoặc tag local và remote bất đồng:** không dùng force, không xóa hoặc tái sử dụng tag. Nêu rằng version này đã được dùng; cần chọn version mới, cập nhật root `package.json`/`package-lock.json` và commit trước khi tạo tag mới. Có thể nhắc push master riêng nếu phù hợp, nhưng không tự nâng version hay trình bày một version đề xuất như đã được chốt.
+- **Tag chưa có cả local lẫn remote, master và version đã sẵn sàng:** đưa đúng 3 lệnh trong một khối `bash` (điền đúng tag từ version root):
+  ```bash
+  git push origin master
+  git tag vX.Y.Z
+  git push origin vX.Y.Z
+  ```
+- **Tag local đã ở HEAD, remote chưa có:** bỏ dòng `git tag`; chỉ đưa `git push origin master` và `git push origin <tag>`.
+- **Tag remote đã trỏ đúng HEAD:** không nhắc tạo/push lại tag; báo ngắn rằng tag đã ở HEAD trên remote.
+- **Tag đã trỏ một commit khác, hoặc tag local và remote bất đồng:** không dùng force, không xóa hoặc tái sử dụng tag. Báo ngắn rằng version này đã được dùng (cần tăng version trong root `package.json`/`package-lock.json` và commit trước khi tạo tag mới), và chỉ đưa `git push origin master` nếu `master` có commit mới cần đẩy.
 
-## Bàn giao ngắn gọn
+## Định dạng bàn giao
 
-Kết thúc bằng lời nhắc và khối lệnh chỉ gồm những bước còn cần làm. Điền version/tag cụ thể đã kiểm tra, không để placeholder, không hardcode số phiên bản từ lần trước và không dùng `git push --tags`.
+Giữ câu trả lời **ngắn gọn tối đa** — không viết nhiều mục tiêu đề, không giải thích dài về workflow hay nút tải README trừ khi người dùng hỏi.
 
-Nói rõ push master chỉ đưa code lên GitHub; push tag mới kích hoạt workflow build Windows/Mac Apple Silicon rồi công bố hai ZIP đã kèm extension. Nút tải README hoạt động khi Release tương ứng đã được công bố thành công. Chạy lại workflow của tag cũ vẫn dùng code của tag cũ, không tự lấy bản sửa mới trên master.
+Khi đã sẵn sàng phát hành, trả về đúng dạng:
+
+````markdown
+Để phát hành:
+
+```bash
+git push origin master
+git tag v0.2.5
+git push origin v0.2.5
+```
+````
+
+(Luôn điền đúng version thực tế từ root `package.json`, không để placeholder, không hardcode số phiên bản mẫu và không dùng `git push --tags`.)
+
+Khi bị chặn bởi một điều kiện ở mục trên (chưa commit, sai nhánh, tag đã dùng, hoặc chưa kiểm tra được remote), chỉ ghi **1–2 dòng ngắn** nêu đúng lý do và khối `bash` gồm những lệnh có thể chạy ngay (nếu có).
 
 Nếu công việc vừa hoàn tất chỉ sửa tài liệu hoặc skill, không yêu cầu tạo phiên bản ứng dụng mới chỉ để lưu thay đổi đó.
