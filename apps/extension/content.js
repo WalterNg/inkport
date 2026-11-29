@@ -34,7 +34,7 @@
     if (event.type === 'uiReady') clearTimeout(loadTimer);
     if (event.type === 'regionCommand') region.command(event.command);
     if (event.type === 'validate') {
-      try { send({ type: 'validated', requestId: event.requestId, ...region.state(), ...(event.mode === 'overlay' ? { paragraphs: region.prepareOverlay(event.requestId) } : {}) }); }
+      try { send({ type: 'validated', requestId: event.requestId, ...region.state(), ...(event.mode === 'overlay' ? { paragraphs: region.prepareOverlay(event.requestId, event.resume === true) } : {}) }); }
       catch (error) { send({ type: 'validated', requestId: event.requestId, valid: false, message: error.message }); }
     }
     if (['paragraph','overlaySettings','overlayClear'].includes(event.type)) region.overlayEvent(event);

@@ -544,7 +544,7 @@ test('leaving overlay reading mode clears visible page overlay before hiding con
   s.$('reading-mode').value='text'; s.$('reading-mode').onchange(); assert.equal(s.$('overlay-controls').hidden,true); assert.ok(s.messages.some(message=>message.type==='overlayClear')); s.mounted.close();
 });
 
-test('dịch trực tiếp thu gọn, thanh có Dịch/Hủy và tiến độ; chuyển văn bản mở bảng', () => {
+test('dịch trực tiếp thu gọn, thanh có Dịch/Tạm dừng và tiến độ; chuyển văn bản mở bảng', () => {
   const s=setup({production:true});
   s.$('reading-mode').value='overlay';s.$('reading-mode').onchange();
   const main=s.mounted.host.shadowRoot.querySelector('main');
@@ -553,12 +553,12 @@ test('dịch trực tiếp thu gọn, thanh có Dịch/Hủy và tiến độ; c
   s.$('quick-translate').click();assert.equal(s.messages.some(m=>m.type==='translate'),false);
   s.$('quick-translate').onclick({isTrusted:true});
   const request=s.messages.find(m=>m.type==='translate');assert.equal(request.input.mode,'overlay');assert.equal(request.input.model,'test');
-  assert.equal(s.$('quick-translate').textContent,'Hủy');assert.equal(s.$('reading-mode').disabled,true);
+  assert.equal(s.$('quick-translate').textContent,'Tạm dừng');assert.equal(s.$('reading-mode').disabled,true);
   s.receive({type:'paragraph',requestId:request.requestId,paragraph:{runs:[{text:'Bản dịch'}]},count:1,total:3});
   assert.match(s.$('compact-status').textContent,/1\/3/);
   s.$('quick-translate').click();assert.ok(s.messages.some(m=>m.type==='cancel'));
   assert.equal(s.$('quick-translate').disabled,true);
-  s.receive({type:'done',requestId:request.requestId});assert.equal(s.$('quick-translate').textContent,'Dịch');
+  s.receive({type:'done',requestId:request.requestId});assert.equal(s.$('quick-translate').textContent,'Dịch tiếp');
   s.$('reading-mode').value='text';s.$('reading-mode').onchange();
   assert.equal(main.hidden,false);assert.equal(s.$('quick-translate').hidden,true);
   assert.equal(s.$('output').value,'Bản dịch');assert.equal(s.$('model').value,'test');s.mounted.close();
@@ -595,4 +595,46 @@ test('dịch trực tiếp ẩn hai ô, hiện phần trăm độ che và phục
   s.$('settings-tab').click();s.$('translation-tab').click();assert.equal(s.$('translation-result').hidden,true);
   s.$('mode-text').click();assert.equal(s.$('source-section').hidden,false);assert.equal(s.$('translation-result').hidden,false);
   assert.equal(s.$('output').value,'Bản nháp');s.mounted.close();
+});
+
+test('pause before first paragraph clears prior draft on resume; complete packets accepted while stopping and stale request packets ignored',()=>{
+  const s=setup({production:true});s.$('output').value='bản nháp cũ';s.$('mode-overlay').click();
+  s.$('quick-translate').onclick({isTrusted:true});const first=s.messages.find(m=>m.type==='translate');
+  s.$('cancel').click();s.receive({type:'overlayStart',requestId:first.requestId,count:0,total:3});
+  s.receive({type:'error',operation:'translate',requestId:first.requestId,message:'abort'});
+  assert.equal(s.$('quick-translate').textContent,'Dịch tiếp');s.$('quick-translate').onclick({isTrusted:true});
+  const second=s.messages.filter(m=>m.type==='translate').at(-1);assert.equal(second.resume,true);
+  s.receive({type:'paragraph',requestId:first.requestId,paragraph:{runs:[{text:'stale'}]},count:1,total:3});assert.equal(s.$('output').value,'bản nháp cũ');
+  s.$('cancel').click();s.receive({type:'paragraph',requestId:second.requestId,paragraph:{runs:[{text:'đoạn đã xác minh'}]},count:1,total:3});
+  assert.equal(s.$('output').value,'đoạn đã xác minh');
+  s.receive({type:'error',operation:'translate',requestId:second.requestId,message:'abort'});
+  assert.equal(s.$('quick-translate').textContent,'Dịch tiếp');assert.equal(s.$('translation-progress').value,1/3);
+  s.$('mode-text').click();assert.equal(s.$('saved').disabled,false);s.$('mode-overlay').click();assert.equal(s.$('quick-translate').textContent,'Dịch');s.mounted.close();
+});
+test('same-text region identity reset invalidates paused session without automatic inference',()=>{
+  const s=setup({production:true});s.$('mode-overlay').click();s.$('quick-translate').onclick({isTrusted:true});
+  const first=s.messages.find(m=>m.type==='translate');s.receive({type:'error',operation:'translate',requestId:first.requestId,message:'network'});
+  assert.equal(s.$('quick-translate').textContent,'Dịch tiếp');s.region.command('detect');
+  assert.equal(s.$('quick-translate').textContent,'Dịch');assert.equal(s.messages.filter(m=>m.type==='translate').length,1);s.mounted.close();
+});
+
+test('paused session keeps displayed prompt and model pinned through prompt saves and model refresh',()=>{
+  const s=setup({production:true});selectPrompt(s,'Gốc','hướng dẫn gốc');s.$('mode-overlay').click();s.$('quick-translate').onclick({isTrusted:true});
+  const first=s.messages.find(m=>m.type==='translate');s.receive({type:'error',operation:'translate',requestId:first.requestId,message:'pause'});
+  for(const name of ['Mới','Gốc']){
+    s.$('template-name').value=name;s.$('template-body').value='hướng dẫn sửa';s.$('template-create').click();
+    const save=s.messages.filter(m=>m.type==='promptSave').at(-1);s.receive({type:'saved',requestId:save.requestId});
+    assert.equal(s.$('saved').value,'Gốc');assert.equal(s.$('prompt-tooltip-name').textContent,'Gốc');assert.equal(s.$('prompt-tooltip-body').textContent,'hướng dẫn gốc');
+  }
+  s.$('reload').click();s.receive({type:'models',models:[{slug:'other',name:'Other'}]});assert.equal(s.$('model').value,'test');assert.equal(s.$('model').selectedOptions[0].textContent,'Test');
+  s.$('quick-translate').onclick({isTrusted:true});const resumed=s.messages.filter(m=>m.type==='translate').at(-1);assert.equal(resumed.input.instructions,'hướng dẫn gốc');assert.equal(resumed.input.model,'test');s.mounted.close();
+});
+test('source reset removes paragraph progress and compact checkpoint while preserving output',()=>{
+  const s=setup({production:true});s.$('mode-overlay').click();s.$('quick-translate').onclick({isTrusted:true});
+  const first=s.messages.find(m=>m.type==='translate');s.receive({type:'paragraph',requestId:first.requestId,paragraph:{runs:[{text:'giữ lại'}]},count:2,total:5});s.receive({type:'error',operation:'translate',requestId:first.requestId,message:'pause'});
+  s.region.command('detect');assert.equal(s.$('translation-progress-wrap').hidden,true);assert.equal(s.$('translation-progress').value,0);assert.equal(s.$('translation-progress-label').textContent,'');assert.equal(s.$('compact-status').textContent,'');assert.equal(s.$('output').value,'giữ lại');s.mounted.close();
+});
+test('nonproduction overlay preparation failure releases tentative session and configuration',()=>{
+  const s=setup();s.region.prepareOverlay=()=>{throw Error('prepare failed')};s.$('mode-overlay').click();s.$('quick-translate').click();
+  assert.equal(s.messages.some(m=>m.type==='translate'),false);assert.equal(s.$('quick-translate').textContent,'Dịch');assert.equal(s.$('model').disabled,false);assert.equal(s.$('saved').disabled,false);s.mounted.close();
 });

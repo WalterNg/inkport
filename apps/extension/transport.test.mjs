@@ -61,3 +61,77 @@ test('concurrent prompt saves are durable and storage errors are returned with o
   assert.equal(a.ui.events.at(-1).type, 'error'); assert.equal(a.ui.events.at(-1).operation, 'promptSave');
   assert.equal(h.storage.prompts.C, undefined); a.ui.close(); b.ui.close();
 });
+
+const overlayParagraphs = ['nguồn một','nguồn hai','nguồn ba'].map((text,i)=>({id:`p${i+1}`,runs:[{text,marks:[]}]}));
+const overlayInput = {text: 'nguồn một\n\nnguồn hai\n\nnguồn ba', instructions:'dịch', model:'test', mode:'overlay'};
+const regionForOverlay = revision => ({valid:true,revision,text:overlayInput.text,count:3,paragraphs:overlayParagraphs});
+test('pause before validation resolves retains session intent and resumes from first verified paragraph', async () => {
+  const h=workerHarness(async()=>new Response('{"type":"error","message":"network failure"}\n'));
+  const s=h.session(); s.setRegion(regionForOverlay(1));
+  const running=s.ui.send({type:'translate',requestId:'first',input:overlayInput});
+  await s.ui.send({type:'cancel'}); await running;
+  assert.equal(h.calls.length,0);
+  await s.ui.send({type:'translate',requestId:'resume',resume:true,input:overlayInput});
+  assert.equal(h.calls.length,1); assert.equal(JSON.parse(h.calls[0][1].body).paragraphs.length,3);
+  assert.equal(s.ui.events.at(-1).requestId,'resume');s.ui.close();
+});
+test('resume rejects changed prompt/model and verified metadata without inferring or trusting UI offsets', async () => {
+  for(const change of ['instructions','model','metadata']) {
+    const h=workerHarness(async()=>new Response(JSON.stringify({type:'delta',text:JSON.stringify({...overlayParagraphs[0],runs:[{text:'dịch một',marks:[]}]})+'\n'})+'\n'));
+    const s=h.session();s.setRegion(regionForOverlay(1));
+    await s.ui.send({type:'translate',requestId:'first',input:overlayInput});
+    const changed={...overlayInput};
+    if(change==='metadata') s.setRegion({...regionForOverlay(1),paragraphs:overlayParagraphs.map((p,i)=>i===1?{...p,runs:[{text:'nguồn hai',marks:['bold']}]}:p)});
+    else changed[change]='changed';
+    await s.ui.send({type:'translate',requestId:'resume',resume:true,offset:999,input:{...changed,paragraphs:[],count:999}});
+    assert.equal(h.calls.length,1,change);assert.equal(s.ui.events.at(-1).code,'SESSION_INVALID');
+    assert.equal(s.page.events.at(-1).type,'overlayClear');s.ui.close();
+  }
+});
+test('source identity and overlayClear discard paused checkpoint; a later explicit translation starts from paragraph one', async()=>{
+  for(const reset of ['revision','overlayClear','invalid']) {
+    const h=workerHarness(async()=>new Response(JSON.stringify({type:'delta',text:JSON.stringify({...overlayParagraphs[0],runs:[{text:'dịch một',marks:[]}]})+'\n'})+'\n'));
+    const s=h.session();s.setRegion(regionForOverlay(1));
+    await s.ui.send({type:'translate',requestId:'first',input:overlayInput});
+    if(reset==='overlayClear') await s.ui.send({type:'overlayClear'});
+    else {s.setRegion({...regionForOverlay(2),valid:reset!=='invalid'});s.setRegion(regionForOverlay(2));}
+    await s.ui.send({type:'translate',requestId:'new',input:overlayInput});
+    assert.equal(JSON.parse(h.calls[1][1].body).paragraphs.length,3,reset);s.ui.close();
+  }
+});
+
+test('network interruption retains verified checkpoint; manual retry excludes it and close/reopen starts fresh',async()=>{
+  const h=workerHarness(async (_url,options)=>{
+    const payload=JSON.parse(options.body);
+    const first={...payload.paragraphs[0],runs:[{text:'đã dịch',marks:[]}]};
+    return new Response(JSON.stringify({type:'delta',text:JSON.stringify(first)+'\n'})+'\n'+JSON.stringify({type:'error',message:'mất mạng'})+'\n');
+  });
+  const s=h.session();s.setRegion(regionForOverlay(1));
+  await s.ui.send({type:'translate',requestId:'first',input:overlayInput});
+  assert.equal(h.calls.length,1);await tick();assert.equal(h.calls.length,1);
+  await s.ui.send({type:'translate',requestId:'retry',resume:true,input:overlayInput});
+  const payload=JSON.parse(h.calls[1][1].body);assert.equal(payload.paragraphs.length,2);assert.equal(payload.paragraphs[0].runs[0].text,'nguồn hai');
+  assert.equal(s.ui.events.find(e=>e.type==='paragraph'&&e.requestId==='retry').paragraph.id,'p2');
+  s.ui.close();const reopened=h.session();reopened.setRegion(regionForOverlay(1));
+  await reopened.ui.send({type:'translate',requestId:'new',input:overlayInput});assert.equal(JSON.parse(h.calls[2][1].body).paragraphs.length,3);reopened.ui.close();
+});
+
+test('reader rejection retains verified checkpoint for explicit retry',async()=>{
+  let controller;
+  const h=workerHarness(async()=>new Response(new ReadableStream({start(value){controller=value}})));
+  const s=h.session();s.setRegion(regionForOverlay(1));
+  const running=s.ui.send({type:'translate',requestId:'first',input:overlayInput});await tick();
+  controller.enqueue(new TextEncoder().encode(JSON.stringify({type:'delta',text:JSON.stringify({...overlayParagraphs[0],runs:[{text:'dịch một',marks:[]}]})+'\n'})+'\n'));await tick();controller.error(Error('reader network failure'));await running;
+  assert.equal(s.ui.events.at(-1).type,'error');assert.equal(h.calls.length,1);
+  const retry=s.ui.send({type:'translate',requestId:'retry',resume:true,input:overlayInput});await tick();
+  assert.equal(JSON.parse(h.calls[1][1].body).paragraphs.length,2);assert.equal(JSON.parse(h.calls[1][1].body).paragraphs[0].runs[0].text,'nguồn hai');
+  controller.error(Error('reader network failure'));await retry;s.ui.close();
+});
+test('pause after validation while headers are pending unlocks and resumes from paragraph one',async()=>{
+  let headers;
+  const h=workerHarness(async(_url,options)=>new Promise((resolve,reject)=>{headers=resolve;options.signal.addEventListener('abort',()=>reject(Object.assign(Error('abort'),{name:'AbortError'})),{once:true})}));
+  const s=h.session();s.setRegion(regionForOverlay(1));const first=s.ui.send({type:'translate',requestId:'first',input:overlayInput});await tick();
+  assert.ok(s.ui.events.some(event=>event.type==='overlayStart'));await s.ui.send({type:'cancel'});await first;
+  const retry=s.ui.send({type:'translate',requestId:'retry',resume:true,input:overlayInput});await tick();
+  assert.equal(JSON.parse(h.calls[1][1].body).paragraphs.length,3);headers(new Response('{"type":"error","message":"test end"}\n'));await retry;s.ui.close();
+});

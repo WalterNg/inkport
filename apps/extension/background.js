@@ -79,7 +79,7 @@ function dispose(record) {
   try { record.ui?.disconnect(); } catch {}
   try { record.page.disconnect(); } catch {}
 }
-function validateRegion(record, requestId, signal, mode) {
+function validateRegion(record, requestId, signal, mode, resume) {
   return new Promise((resolve, reject) => {
     const cleanup = () => { clearTimeout(timer); signal.removeEventListener('abort', abort); record.validation = null; };
     const abort = () => { cleanup(); reject(Object.assign(Error('Đã hủy.'), { name: 'AbortError' })); };
@@ -87,51 +87,74 @@ function validateRegion(record, requestId, signal, mode) {
     record.validation = { requestId, resolve(value) { cleanup(); resolve(value); }, reject(error) { cleanup(); reject(error); } };
     signal.addEventListener('abort', abort, { once: true });
     if (signal.aborted) { abort(); return; }
-    if (!post(record.page, { type: 'validate', requestId, mode })) { cleanup(); reject(Error('Trang nguồn mất kết nối.')); }
+    if (!post(record.page, { type: 'validate', requestId, mode, resume })) { cleanup(); reject(Error('Trang nguồn mất kết nối.')); }
   });
 }
 async function translate(record, message) {
   // Một request bị từ chối không được xóa controller thuộc request khác.
   if (record.controller) { post(record.ui, failure(Error('Một bản dịch đang chạy.'), 'translate', message.requestId)); return; }
   const own = new AbortController(); record.controller = own;
+  let terminal;
   const send = event => { if (!record.closed && !own.signal.aborted) post(record.ui, { ...event, operation: 'translate', requestId: message.requestId }); };
   try {
     const input = { text: message.input?.text, instructions: message.input?.instructions, model: message.input?.model, ...(message.input?.mode === 'overlay' ? {mode: 'overlay'} : {}) };
     for (const [key, limit] of [['text', 30000], ['instructions', 8000], ['model', 200]])
       if (typeof input?.[key] !== 'string' || !input[key].trim() || input[key].length > limit) throw Error('Nội dung, prompt hoặc model không hợp lệ.');
-    const fresh = await validateRegion(record, message.requestId, own.signal, input.mode);
-    if (!fresh.valid || fresh.text !== input.text) throw Error('Vùng gốc đã thay đổi. Hãy nhận diện và kiểm tra lại trước khi dịch.');
+    if (input.mode === 'overlay' && record.session && message.resume !== true) throw Error('Phiên dịch đã có. Đóng và mở lại Inkport để bắt đầu lại.');
+    const fresh = await validateRegion(record, message.requestId, own.signal, input.mode, message.resume === true);
+    if (!fresh.valid || fresh.text !== input.text) throw Object.assign(Error('Vùng gốc đã thay đổi. Hãy nhận diện và kiểm tra lại trước khi dịch.'), {code: 'SESSION_INVALID'});
     let parser;
     if (input.mode === 'overlay') {
       if (!Array.isArray(fresh.paragraphs) || !fresh.paragraphs.length) throw Error('Không có cấu trúc đoạn hợp lệ.');
-      input.paragraphs = fresh.paragraphs;
-      send({ type: 'overlayStart', count: input.paragraphs.length });
+      const config = JSON.stringify([input.instructions, input.model]);
+      if (message.resume === true && record.session) {
+        if (record.session.text !== fresh.text || record.session.revision !== fresh.revision || record.session.config !== config || JSON.stringify(record.session.paragraphs) !== JSON.stringify(fresh.paragraphs)) {
+          throw Object.assign(Error('Phiên dịch hoặc cấu hình đã thay đổi. Hãy nhận diện lại và bấm Dịch.'), {code: 'SESSION_INVALID'});
+        }
+      } else {
+        if (record.session) throw Error('Phiên dịch đã có. Đóng và mở lại Inkport để bắt đầu lại.');
+        record.session = {text: fresh.text, revision: fresh.revision, config, paragraphs: fresh.paragraphs, count: 0};
+      }
+      const session = record.session, offset = session.count;
+      const remaining = session.paragraphs.slice(offset);
+      send({ type: 'overlayStart', count: session.count, total: session.paragraphs.length });
+      if (!remaining.length) { terminal = {type: 'done'}; return; }
+      input.paragraphs = remaining.map((paragraph, i) => ({...paragraph, id: `p${i + 1}`}));
+      input.text = input.paragraphs.map(paragraph => paragraph.runs.map(run => run.text).join('')).join('\n\n');
       parser = InkportParagraphs.parser(input.paragraphs, (paragraph, count) => {
-        if (own.signal.aborted) return;
-        post(record.page, {type: 'paragraph', requestId: message.requestId, paragraph});
-        send({type: 'paragraph', paragraph, count, total: input.paragraphs.length});
+        if (own.signal.aborted || record.session !== session) return;
+        const mapped = {...paragraph, id: remaining[count - 1].id};
+        session.count = offset + count;
+        post(record.page, {type: 'paragraph', requestId: message.requestId, paragraph: mapped});
+        send({type: 'paragraph', paragraph: mapped, count: session.count, total: session.paragraphs.length});
       });
-    } else post(record.page, {type: 'overlayClear'});
+    } else { record.session = null; post(record.page, {type: 'overlayClear'}); }
     const response = await call('/extension/translate', input, own.signal);
+    own.signal.throwIfAborted();
     const reader = response.body.getReader(), decoder = new TextDecoder(); let buffer = '', completed = false;
+    const stopReader = () => { reader.cancel().catch(() => {}); };
+    own.signal.addEventListener('abort', stopReader, {once: true});
     try {
       while (true) {
-        const chunk = await reader.read(); buffer += chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream: true });
+        const chunk = await reader.read(); own.signal.throwIfAborted(); buffer += chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream: true });
         let at;
         while ((at = buffer.indexOf('\n')) >= 0) {
           const line = buffer.slice(0, at); buffer = buffer.slice(at + 1); if (!line.trim()) continue;
           const event = JSON.parse(line);
           if (event.type === 'delta') { own.signal.throwIfAborted(); if (parser) parser.push(String(event.text || '')); else send({ type: 'delta', text: String(event.text || '') }); }
           if (event.type === 'error') throw Error(event.message || 'Lỗi dịch.');
-          if (event.type === 'done') { own.signal.throwIfAborted(); parser?.finish(); completed = true; send({ type: 'done', usage: event.usage }); return; }
+          if (event.type === 'done') { own.signal.throwIfAborted(); parser?.finish(); completed = true; terminal = {type: 'done', usage: event.usage}; return; }
         }
         if (buffer.length > 2000000) throw Error('Khung dữ liệu vượt giới hạn.');
         if (chunk.done) break;
       }
       if (!completed) throw Error('Luồng kết thúc sớm; bản dịch chưa hoàn tất.');
-    } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
-  } catch (e) { if (!record.closed) post(record.ui, failure(e, 'translate', message.requestId)); }
-  finally { if (record.controller === own) record.controller = null; }
+    } finally { own.signal.removeEventListener('abort', stopReader); await reader.cancel().catch(() => {}); reader.releaseLock(); }
+  } catch (e) { if (e.code === 'SESSION_INVALID') { record.session = null; post(record.page, {type: 'overlayClear'}); } terminal = failure(e, 'translate', message.requestId); }
+  finally {
+    if (record.controller === own) record.controller = null;
+    if (!record.closed && terminal) post(record.ui, {...terminal, operation: 'translate', requestId: message.requestId});
+  }
 }
 chrome.runtime.onConnect.addListener(port => {
   if (port.name === 'inkport-page' && safePage(port.sender)) {
@@ -145,8 +168,9 @@ chrome.runtime.onConnect.addListener(port => {
       if (record.closed || !message) return;
       if (message.type === 'heartbeat') { record.lastBeat = Date.now(); post(record.ui, { type: 'heartbeat' }); }
       if (message.type === 'region' || message.type === 'validated') {
-        const region = { type: 'region', text: typeof message.text === 'string' ? message.text : '', count: Number(message.count) || 0,
+        const region = { type: 'region', revision: message.revision, text: typeof message.text === 'string' ? message.text : '', count: Number(message.count) || 0,
           ...(message.type === 'validated' && Array.isArray(message.paragraphs) ? {paragraphs: message.paragraphs} : {}), valid: message.valid === true, message: typeof message.message === 'string' ? message.message : '', error: Boolean(message.error) };
+        if (message.type === 'region' && (!region.valid || region.revision !== record.region?.revision || region.text !== record.region?.text)) { record.session = null; record.controller?.abort(); }
         record.region = region;
         if (message.type === 'validated' && record.validation?.requestId === message.requestId) record.validation.resolve(region);
         else if (message.type === 'region') { post(record.ui, region); if (!region.valid) record.controller?.abort(); }
@@ -167,7 +191,7 @@ chrome.runtime.onConnect.addListener(port => {
     try {
       if (type === 'heartbeat') { record.lastBeat = Date.now(); post(port, { type: 'heartbeat' }); return; }
       if (type === 'overlaySettings') { post(record.page, {type, visible: message.visible !== false, opacity: Number(message.opacity)}); return; }
-      if (type === 'overlayClear') { post(record.page, {type}); return; }
+      if (type === 'overlayClear') { record.session = null; record.controller?.abort(); post(record.page, {type}); return; }
       if (type === 'cancel') { record.controller?.abort(); return; }
       if (type === 'close') { dispose(record); return; }
       if (type === 'layout') { post(record.page, { type: 'layout', collapsed: message.collapsed === true }); return; }

@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {Window} from 'happy-dom';
+const files={};for(const file of ['detector.js','paragraphs.js','overlay.js','region.js','panel.js','fixtures/demo.js','fixtures/chapter.html'])files[file]=await readFile(new URL(file,import.meta.url),'utf8');
+test('demo mock giữ checkpoint qua tạm dừng, bỏ timer cũ và chỉ dịch phần còn lại',async t=>{
+  const w=new Window({url:'http://127.0.0.1:1455/demo/chapter'});t.after(()=>w.happyDOM.abort());
+  w.document.body.innerHTML=files['fixtures/chapter.html'];w.Option=function(text,value){const o=w.document.createElement('option');o.textContent=text;o.value=value;return o;};
+  const timers=new Map();let id=0;w.setInterval=fn=>{timers.set(++id,fn);return id};w.clearInterval=id=>timers.delete(id);
+  for(const file of ['detector.js','paragraphs.js','overlay.js','region.js','panel.js','fixtures/demo.js'])w.eval(files[file]);
+  w.document.getElementById('open').click();await Promise.resolve();
+  const $=id=>w.document.querySelector('[data-inkport=panel]').shadowRoot.getElementById(id);
+  $('mode-overlay').click();$('quick-translate').click();
+  const stale=[...timers.values()].at(-1);
+  for(let i=0;i<100&&w.document.querySelectorAll('[data-inkport=overlay]').length<2;i++)stale();
+  const nodes=[...w.document.querySelectorAll('[data-inkport=overlay]')];assert.equal(nodes.length,2);
+  $('quick-translate').click();await Promise.resolve();assert.equal($('quick-translate').textContent,'Dịch tiếp');
+  const draft=$('output').value;$('quick-translate').click();stale();assert.equal($('output').value,draft);
+  const next=[...timers.values()].at(-1);for(let i=0;i<1000&&$('quick-translate').textContent!=='Đã dịch xong';i++)next();
+  assert.equal($('quick-translate').textContent,'Đã dịch xong');assert.equal(w.document.querySelectorAll('[data-inkport=overlay]')[0],nodes[0]);
+  assert.equal($('output').value,[...w.document.querySelectorAll('[data-inkport=overlay]')].map(node=>node.textContent).join('\n\n'));
+  w.__inkportClose();assert.equal(w.document.querySelectorAll('[data-inkport]').length,0);
+});
+
+test('demo real transport mock stream cancels/resumes, ignores old packets and retains checkpoints after malformed framing',async t=>{
+  const w=new Window({url:'http://127.0.0.1:1455/demo/chapter'});t.after(()=>w.happyDOM.abort());
+  w.document.body.innerHTML=files['fixtures/chapter.html'];w.Option=function(text,value){const o=w.document.createElement('option');o.textContent=text;o.value=value;return o;};
+  w.setInterval=()=>1;w.clearInterval=()=>{};const streams=[];
+  w.fetch=async(url,options)=>{
+    if(url==='/api/status')return Response.json({enabled:true});if(url==='/api/models')return Response.json({models:[{slug:'mock-real',name:'Mock real'}]});
+    let controller;const body=new ReadableStream({start(value){controller=value}});
+    streams.push({input:JSON.parse(options.body),signal:options.signal,push:event=>controller.enqueue(new TextEncoder().encode(JSON.stringify(event)+'\n')),raw:text=>controller.enqueue(new TextEncoder().encode(text)),close:()=>controller.close()});return new Response(body);
+  };
+  for(const file of ['detector.js','paragraphs.js','overlay.js','region.js','panel.js','fixtures/demo.js'])w.eval(files[file]);
+  w.document.getElementById('mode').value='real';w.document.getElementById('open').click();
+  const $=id=>w.document.querySelector('[data-inkport=panel]').shadowRoot.getElementById(id);
+  const until=async check=>{for(let i=0;i<100;i++){if(check())return;await new Promise(resolve=>setImmediate(resolve));}assert.ok(check());};
+  const record=(stream,index)=>({...stream.input.paragraphs[index],runs:stream.input.paragraphs[index].runs.map(run=>({...run,text:run.text.trim()?'Dịch '+run.text:run.text}))});
+  await until(()=>!$('translate').disabled);$('mode-overlay').click();$('quick-translate').click();await until(()=>streams.length===1);
+  streams[0].push({type:'delta',text:JSON.stringify(record(streams[0],0))+'\n'+JSON.stringify(record(streams[0],1)).slice(0,10)});
+  await until(()=>w.document.querySelectorAll('[data-inkport=overlay]').length===1);const node=w.document.querySelector('[data-inkport=overlay]'),draft=$('output').value;
+  $('quick-translate').click();await until(()=>$('quick-translate').textContent==='Dịch tiếp');assert.equal(streams[0].signal.aborted,true);
+  $('quick-translate').click();await until(()=>streams.length===2);assert.equal(streams[1].input.paragraphs.length,streams[0].input.paragraphs.length-1);
+  streams[0].push({type:'delta',text:JSON.stringify(record(streams[0],1))+'\n'});await new Promise(resolve=>setImmediate(resolve));assert.equal($('output').value,draft);
+  streams[1].push({type:'delta',text:JSON.stringify(record(streams[1],0))+'\n'});await until(()=>w.document.querySelectorAll('[data-inkport=overlay]').length===2);
+  const checkpoint=$('output').value;streams[1].raw('{bad framing}\n');await until(()=>$('quick-translate').textContent==='Dịch tiếp');assert.equal($('output').value,checkpoint);assert.equal(streams.length,2);
+  $('quick-translate').click();await until(()=>streams.length===3);assert.equal(streams[2].input.paragraphs.length,streams[0].input.paragraphs.length-2);
+  for(let i=0;i<streams[2].input.paragraphs.length;i++)streams[2].push({type:'delta',text:JSON.stringify(record(streams[2],i))+'\n'});
+  streams[2].push({type:'done'});streams[2].close();await until(()=>$('quick-translate').textContent==='Đã dịch xong');assert.equal(w.document.querySelector('[data-inkport=overlay]'),node);assert.ok($('output').value.startsWith(checkpoint));w.__inkportClose();
+});
