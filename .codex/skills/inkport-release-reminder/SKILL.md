@@ -28,7 +28,7 @@ Mặc định chỉ kiểm tra và nhắc bằng tiếng Việt. Lời nhắc kh
   ```
 - **Tag local đã ở HEAD, remote chưa có:** bỏ dòng `git tag`; chỉ đưa `git push origin master` và `git push origin <tag>`.
 - **Tag remote đã trỏ đúng HEAD:** không nhắc tạo/push lại tag; báo ngắn rằng tag đã ở HEAD trên remote.
-- **Tag đã trỏ một commit khác, hoặc tag local và remote bất đồng:** không dùng force, không xóa hoặc tái sử dụng tag. Báo ngắn rằng version này đã được dùng (cần tăng version trong root `package.json`/`package-lock.json` và commit trước khi tạo tag mới), và chỉ đưa `git push origin master` nếu `master` có commit mới cần đẩy.
+- **Tag đã trỏ một commit khác, hoặc tag local và remote bất đồng:** không dùng force, không xóa hoặc tái sử dụng tag. Mặc định phiên bản kế tiếp tăng +1 patch (`X.Y.(Z+1)` cho root `package.json` và cho `apps/extension` nếu extension có thay đổi). Nếu người dùng chỉ hỏi nhắc lệnh thì báo ngắn rằng version này đã được dùng và gợi ý nâng lên bản +1 patch rồi commit trước khi tạo tag; nếu người dùng yêu cầu chuẩn bị release thì tự nâng lên +1 patch, chạy test và commit trước khi xuất lệnh release. Chỉ đưa `git push origin master` nếu `master` có commit mới cần đẩy.
 
 ## Định dạng bàn giao
 
