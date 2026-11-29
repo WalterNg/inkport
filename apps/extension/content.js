@@ -1,12 +1,15 @@
 (() => {
   if (globalThis.__inkportClose) { globalThis.__inkportClose(); return; }
   const region = globalThis.InkportRegion({ trusted: true, production: true });
+  const Comic = globalThis.InkportComic;
   const port = chrome.runtime.connect({ name: 'inkport-page' });
   let frame = null, closed = false, loadTimer = null, contextToken = null, contextURL = null;
+  let comicPages = [], comicOverlay = null, comicSliceCanvases = new Map();
   const send = event => { if (!closed) try { port.postMessage(event); } catch { close(); } };
   function close() {
     if (closed) return; closed = true;
     clearInterval(heartbeat); clearTimeout(loadTimer); observer.disconnect(); region.close();
+    comicOverlay?.close(); comicOverlay = null; comicPages = []; comicSliceCanvases.clear();
     window.removeEventListener('pagehide', close);
     document.removeEventListener('contextmenu', captureContext, true);
     window.removeEventListener('pointerdown', invalidateContext, true);
@@ -60,7 +63,172 @@
       try { send({ type: 'validated', requestId: event.requestId, ...region.state(), ...(event.mode === 'overlay' ? { paragraphs: region.prepareOverlay(event.requestId, event.resume === true) } : {}) }); }
       catch (error) { send({ type: 'validated', requestId: event.requestId, valid: false, message: error.message }); }
     }
-    if (['paragraph','paragraphUpdate','overlaySettings','overlayClear'].includes(event.type)) region.overlayEvent(event);
+    if (['paragraph','paragraphUpdate','overlaySettings','overlayClear'].includes(event.type)) {
+      region.overlayEvent(event);
+      if (event.type === 'overlaySettings') comicOverlay?.settings(event);
+      if (event.type === 'overlayClear') { comicOverlay?.clear(); comicSliceCanvases.clear(); }
+    }
+    if (event.type === 'comicDetect' && Comic) {
+      comicPages = Comic.detectComicImages(document);
+      send({
+        type: 'comicState',
+        requestId: event.requestId,
+        count: comicPages.length,
+        valid: comicPages.length > 0,
+        message: comicPages.length
+          ? `Đã nhận diện ${comicPages.length} trang truyện tranh.`
+          : 'Không tìm thấy ảnh truyện tranh phù hợp trên trang này.'
+      });
+    }
+    if (event.type === 'comicPlanNext' && Comic) {
+      const fresh = Comic.detectComicImages(document);
+      if (!comicPages.length) {
+        comicPages = fresh;
+      } else {
+        const known = new Set(comicPages.map(p => p.element));
+        for (const item of fresh) {
+          if (!known.has(item.element)) {
+            comicPages.push({ id: `c${comicPages.length + 1}`, index: comicPages.length, element: item.element });
+            known.add(item.element);
+          }
+        }
+      }
+      const done = new Set(event.donePages || []);
+      const inFlight = new Set(event.inFlight || []);
+      const skip = new Set(event.skipPages || []);
+      let bestIdx = -1, bestScore = Infinity, pendingCount = 0;
+      for (let i = 0; i < comicPages.length; i++) {
+        if (done.has(i) || inFlight.has(i) || skip.has(i)) continue;
+        const page = comicPages[i];
+        if (!page?.element?.isConnected) continue;
+        if (!Comic.isImageLoaded(page.element)) { pendingCount++; continue; }
+        const score = Comic.computeViewportScore(page.element);
+        if (score < bestScore) { bestScore = score; bestIdx = i; }
+      }
+      send({
+        type: 'comicNext',
+        requestId: event.requestId,
+        total: comicPages.length,
+        nextPageIndex: bestIdx,
+        pendingCount
+      });
+    }
+    if (event.type === 'comicCapturePage' && Comic) {
+      (async () => {
+        if (!comicPages.length || event.redetect) comicPages = Comic.detectComicImages(document);
+        const page = comicPages[event.pageIndex];
+        if (!page || !page.element.isConnected) {
+          send({ type: 'comicCaptured', requestId: event.requestId, pageIndex: event.pageIndex, ok: false, error: 'Trang truyện không còn trên màn hình.' });
+          return;
+        }
+        const extracted = await Comic.extractImageSlices(page.element);
+        if (extracted.ok) {
+          comicSliceCanvases.set(event.pageIndex, extracted.slices.map(s => s.canvas));
+          send({
+            type: 'comicCaptured',
+            requestId: event.requestId,
+            pageIndex: event.pageIndex,
+            ok: true,
+            total: comicPages.length,
+            slices: extracted.slices.map(({ sliceIndex, yOffsetRatio, heightRatio, dataUrl, candidates }) => ({ sliceIndex, yOffsetRatio, heightRatio, dataUrl, candidates }))
+          });
+          return;
+        }
+        if (extracted.notLoaded) {
+          send({ type: 'comicCaptured', requestId: event.requestId, pageIndex: event.pageIndex, ok: false, notLoaded: true });
+          return;
+        }
+        if (extracted.corsBlocked) {
+          // Never hijack user scroll; only capture via visible tab when the image is already in viewport.
+          const rect = page.element.getBoundingClientRect();
+          const inView = rect.width > 10 && rect.height > 10 && rect.bottom > 20 && rect.top < innerHeight - 20;
+          if (!inView) {
+            send({ type: 'comicCaptured', requestId: event.requestId, pageIndex: event.pageIndex, ok: false, deferred: true });
+            return;
+          }
+          if (frame) frame.style.setProperty('visibility', 'hidden', 'important');
+          await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const clampedTop = Math.max(0, rect.top);
+          const clampedBottom = Math.min(innerHeight, rect.bottom);
+          const clampedLeft = Math.max(0, rect.left);
+          const clampedRight = Math.min(innerWidth, rect.right);
+          send({
+            type: 'comicCaptured',
+            requestId: event.requestId,
+            pageIndex: event.pageIndex,
+            ok: false,
+            corsBlocked: true,
+            total: comicPages.length,
+            rect: {
+              left: clampedLeft, top: clampedTop,
+              width: Math.max(1, clampedRight - clampedLeft),
+              height: Math.max(1, clampedBottom - clampedTop),
+              yOffsetRatio: Math.max(0, (clampedTop - rect.top) / Math.max(1, rect.height)),
+              heightRatio: Math.min(1, Math.max(0.05, (clampedBottom - clampedTop) / Math.max(1, rect.height))),
+              dpr: window.devicePixelRatio || 1
+            }
+          });
+          return;
+        }
+        send({ type: 'comicCaptured', requestId: event.requestId, pageIndex: event.pageIndex, ok: false, error: extracted.error || 'Không đọc được ảnh truyện.' });
+      })();
+    }
+    if (event.type === 'comicCropCapture' && Comic) {
+      if (frame) frame.style.removeProperty('visibility');
+      (async () => {
+        try {
+          const img = await new Promise((resolve, reject) => {
+            const el = new Image();
+            el.onload = () => resolve(el);
+            el.onerror = () => reject(new Error('Không xử lý được ảnh chụp.'));
+            el.src = event.screenshotDataUrl;
+          });
+          const dpr = event.rect?.dpr || window.devicePixelRatio || 1;
+          const sx = Math.max(0, Math.round(event.rect.left * dpr));
+          const sy = Math.max(0, Math.round(event.rect.top * dpr));
+          const sw = Math.max(1, Math.min(img.width - sx, Math.round(event.rect.width * dpr)));
+          const sh = Math.max(1, Math.min(img.height - sy, Math.round(event.rect.height * dpr)));
+          const canvas = document.createElement('canvas');
+          canvas.width = sw; canvas.height = sh;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+          const candidates = Comic.detectCandidateBubbles(canvas);
+          const dataUrl = Comic.annotateSetOfMark(canvas, candidates);
+          comicSliceCanvases.set(event.pageIndex, [canvas]);
+          send({
+            type: 'comicCropped',
+            requestId: event.requestId,
+            pageIndex: event.pageIndex,
+            ok: true,
+            slices: [{
+              sliceIndex: 0,
+              yOffsetRatio: event.rect?.yOffsetRatio ?? 0,
+              heightRatio: event.rect?.heightRatio ?? 1,
+              dataUrl,
+              candidates
+            }]
+          });
+        } catch (error) {
+          send({ type: 'comicCropped', requestId: event.requestId, pageIndex: event.pageIndex, ok: false, error: error.message });
+        }
+      })();
+    }
+    if (event.type === 'comicRenderPage' && Comic) {
+      const page = comicPages[event.pageIndex];
+      if (page && page.element.isConnected) {
+        if (!comicOverlay) comicOverlay = Comic.createComicOverlay();
+        const mapped = [];
+        for (const item of event.sliceResults || []) {
+          for (const bubble of item.bubbles || []) {
+            mapped.push(Comic.mapSliceBubbleToImage(bubble, item));
+          }
+        }
+        const deduped = Comic.deduplicateBubbles(mapped);
+        const canvases = comicSliceCanvases.get(event.pageIndex);
+        const primaryCanvas = canvases?.length === 1 ? canvases[0] : null;
+        comicOverlay.setPageBubbles(page.element, deduped, primaryCanvas);
+      }
+    }
     if (event.type === 'layout' && frame) frame.style.setProperty('height', event.collapsed ? (innerWidth <= 380 ? '148px' : '116px') : '100vh', 'important');
     if (event.type === 'close') close();
   });

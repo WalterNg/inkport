@@ -28,7 +28,10 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "panel.html"
+        "panel.html",
+        "assets/fonts/BeVietnamPro-Regular.ttf",
+        "assets/fonts/BeVietnamPro-Medium.ttf",
+        "assets/fonts/BeVietnamPro-SemiBold.ttf"
       ],
       "matches": [
         "http://*/*",

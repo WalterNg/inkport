@@ -36,6 +36,7 @@
       .mode-tooltip.is-warning:before{left:auto;right:78px;margin-left:0;border-bottom-color:#efcd67}
       .mode-switch button:hover .mode-tooltip.is-warning,.mode-switch button:focus-visible .mode-tooltip.is-warning{transform:translateY(0)}
       #mode-overlay-tooltip.is-warning:before{right:46px}
+      #mode-comic-tooltip.is-warning:before{right:14px}
       .quick-controls{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex:none;min-width:0}
       #reading-mode{height:34px;margin:0;flex:1;min-width:0;width:auto;padding:6px 8px;border-color:#b1c5b5;background:#eff3ed;color:#214B3C;font-size:12px;font-weight:600;cursor:pointer}
       #quick-translate{flex:none;padding:7px 12px;font-size:12px}
@@ -96,11 +97,11 @@
         <div class="brand"><span class="brand-wordmark" aria-label="InkPort">InkPort<span class="brand-seal" aria-hidden="true">墨</span></span></div>
         <div class="quick-controls">
           <button id="quick-translate" class="primary" hidden disabled>Dịch</button>
-          <select id="reading-mode" aria-label="Chế độ" hidden><option value="overlay">Dịch trực tiếp</option><option value="text" selected>Dịch thành văn bản</option></select>
+          <select id="reading-mode" aria-label="Chế độ" hidden><option value="text" selected>Dịch thành văn bản</option><option value="overlay">Dịch trực tiếp</option><option value="comic">Dịch truyện tranh</option></select>
           <div class="mode-switch" role="group" aria-label="Chế độ dịch">
             <button id="mode-text" type="button" aria-label="Dịch văn bản" aria-describedby="mode-text-tooltip" aria-pressed="true">${icon('file')}<span id="mode-text-tooltip" class="mode-tooltip" role="tooltip">Dịch văn bản</span></button>
             <button id="mode-overlay" type="button" aria-label="Dịch trực tiếp" aria-describedby="mode-overlay-tooltip" aria-pressed="false">${icon('layers')}<span id="mode-overlay-tooltip" class="mode-tooltip" role="tooltip">Dịch trực tiếp</span></button>
-            <button id="mode-comic" type="button" aria-label="Dịch truyện tranh · Sắp có" aria-describedby="mode-comic-tooltip" aria-disabled="true">${icon('comic')}<span id="mode-comic-tooltip" class="mode-tooltip" role="tooltip">Dịch truyện tranh · Sắp có</span></button>
+            <button id="mode-comic" type="button" aria-label="Dịch truyện tranh" aria-describedby="mode-comic-tooltip" aria-pressed="false">${icon('comic')}<span id="mode-comic-tooltip" class="mode-tooltip" role="tooltip">Dịch truyện tranh</span></button>
           </div>
         </div>
         <button id="collapse" class="window-button" aria-label="Thu gọn" aria-expanded="true">−</button>
@@ -167,12 +168,15 @@
         </div>
       </main>`;
     shadow.append(panel); const $ = id => shadow.getElementById(id);
-    let regionState = { text: '', count: 0, valid: false }, busy = false, connected = false, modelsReady = false, promptsReady = false, closed = false, canceled = false, userCanceled = false, firstDelta = false, prompts = {}, request = 0, translationId = null, checking = false, connectionError = false;
+    let regionState = { text: '', count: 0, valid: false }, comicState = { count: 0, valid: false, message: '' }, busy = false, connected = false, modelsReady = false, promptsReady = false, closed = false, canceled = false, userCanceled = false, firstDelta = false, prompts = {}, request = 0, translationId = null, checking = false, connectionError = false;
     const defaultPrompt = { name: 'Dịch tiếng Việt', text: 'Dịch sang tiếng Việt tự nhiên, giữ đầy đủ nội dung, tên riêng và cách xưng hô nhất quán. Chỉ trả về bản dịch dưới dạng văn bản thuần. Không dùng Markdown, không tự thêm định dạng in đậm hoặc in nghiêng. Giữ nguyên định dạng của bản gốc: số đoạn, thứ tự đoạn, vị trí xuống dòng, dòng trống, tiêu đề và ký hiệu phân cảnh. Không tự ý gộp đoạn, tách đoạn, thêm hoặc bỏ dòng trống. Mỗi đoạn gốc phải tương ứng với đúng một đoạn dịch. Chỉ dịch nội dung, không thêm lời dẫn, nhận xét hay bọc bản dịch trong khối mã. Trước khi trả kết quả, đối chiếu lại cấu trúc bản dịch với bản gốc và sửa mọi chỗ lệch.' };
+    const defaultComicPrompt = 'Dịch lời thoại truyện tranh sang tiếng Việt tự nhiên, súc tích, đúng khẩu ngữ nhân vật và ngắn gọn để vừa vặn trong bong bóng thoại. Giữ nhất quán tên riêng và cách xưng hô xuyên suốt các khung tranh.';
     prompts = { [defaultPrompt.name]: defaultPrompt.text };
-    let overlaySession = null, discardedTranslation = null;
+    let overlaySession = null, discardedTranslation = null, activeMode = 'text';
     const pendingSaves = new Map();
-    const selectedPrompt = () => overlaySession ? {name: overlaySession.promptName, text: overlaySession.instructions} : Object.hasOwn(prompts, $('saved').value) ? { name: $('saved').value, text: prompts[$('saved').value] } : { name: defaultPrompt.name, text: prompts[defaultPrompt.name] };
+    const isDirect = () => $('reading-mode').value === 'overlay' || $('reading-mode').value === 'comic';
+    const isComic = () => $('reading-mode').value === 'comic';
+    const selectedPrompt = () => overlaySession ? {name: overlaySession.promptName, text: overlaySession.instructions} : Object.hasOwn(prompts, $('saved').value) ? { name: $('saved').value, text: prompts[$('saved').value] } : { name: defaultPrompt.name, text: isComic() ? defaultComicPrompt : prompts[defaultPrompt.name] };
     const send = (type, data = {}) => { const requestId = String(++request); transport.send({ type, requestId, ...data }); return requestId; };
     let regionError = null;
     function notice(text, error = false, target = 'notice') { if (target === 'notice') regionError = null; const severity = error === 'warning' ? 'warning' : error ? 'error' : ''; $(target).textContent = text; $(target).className = severity ? 'notice ' + severity : 'notice'; if (target === 'notice') { $('compact-status').textContent = text; $('compact-status').className = severity; } }
@@ -193,30 +197,33 @@
       }[status];
     }
     function controls() {
-      const overlay = $('reading-mode').value === 'overlay';
-      const label = busy ? (canceled ? (overlay ? 'Đang dừng…' : 'Đang hủy…') : (overlay ? 'Tạm dừng' : 'Hủy')) : overlaySession?.completed ? 'Đã dịch xong' : overlaySession ? 'Dịch tiếp' : 'Dịch';
+      const direct = isDirect(), comic = isComic();
+      const label = busy ? (canceled ? (direct ? 'Đang dừng…' : 'Đang hủy…') : (direct ? 'Tạm dừng' : 'Hủy')) : overlaySession?.completed ? 'Đã dịch xong' : overlaySession ? 'Dịch tiếp' : 'Dịch';
+      const sourceValid = comic ? comicState.valid : regionState.valid;
       $('template-create').disabled = !promptsReady || pendingSaves.size > 0;
-      $('translate').disabled = busy || Boolean(overlay && overlaySession?.completed) || !connected || !promptsReady || !regionState.valid || !$('model').value;
-      $('translate').innerHTML = icon('play') + ' ' + (overlay ? label : 'Dịch');
+      $('translate').disabled = busy || Boolean(direct && overlaySession?.completed) || !connected || !promptsReady || !sourceValid || !$('model').value;
+      $('translate').innerHTML = icon('play') + ' ' + (direct ? label : 'Dịch');
       $('cancel').disabled = !busy || canceled;
-      $('cancel').innerHTML = icon('cancel') + ' ' + (overlay ? (canceled ? 'Đang dừng…' : 'Tạm dừng') : 'Hủy');
+      $('cancel').innerHTML = icon('cancel') + ' ' + (direct ? (canceled ? 'Đang dừng…' : 'Tạm dừng') : 'Hủy');
       $('quick-translate').disabled = busy ? canceled : $('translate').disabled;
       $('quick-translate').innerHTML = icon(busy ? 'cancel' : 'play') + '<span>' + label + '</span>';
-      for (const id of ['mode-text','mode-overlay','reload','reading-mode']) $(id).disabled = busy;
+      for (const id of ['mode-text','mode-overlay','mode-comic','reload','reading-mode']) $(id).disabled = busy;
       for (const id of ['saved','model']) $(id).disabled = busy || Boolean(overlaySession);
       const hasResult = Boolean(overlaySession || progressStatus !== 'idle' || $('output').value);
-      for (const [mode, label] of [['text', 'Dịch văn bản'], ['overlay', 'Dịch trực tiếp']]) {
+      for (const [mode, modeLabel] of [['text', 'Dịch văn bản'], ['overlay', 'Dịch trực tiếp'], ['comic', 'Dịch truyện tranh']]) {
         const tooltip = $('mode-' + mode + '-tooltip');
         const willDiscard = hasResult && $('reading-mode').value !== mode;
         tooltip.classList.toggle('is-warning', willDiscard);
-        tooltip.textContent = willDiscard ? label + ' · Đổi chế độ sẽ xóa tiến trình và bản dịch hiện tại.' : label;
+        tooltip.textContent = willDiscard ? modeLabel + ' · Đổi chế độ sẽ xóa tiến trình và bản dịch hiện tại.' : modeLabel;
       }
     }
     function paragraphProgress() {
       if (!overlaySession) return;
       $('translation-progress-wrap').hidden = false;
       $('translation-progress').value = overlaySession.total ? overlaySession.count / overlaySession.total : 0;
-      $('translation-progress-label').textContent = `Đã nhận ${overlaySession.count}/${overlaySession.total} đoạn hoàn chỉnh.`;
+      $('translation-progress-label').textContent = overlaySession.comic
+        ? `Đã dịch ${overlaySession.count}/${overlaySession.total} trang truyện.`
+        : `Đã nhận ${overlaySession.count}/${overlaySession.total} đoạn hoàn chỉnh.`;
       $('compact-status').textContent = $('translation-progress-label').textContent;
     }
     function discardOverlaySession() {
@@ -226,11 +233,13 @@
     }
     function readyNotice() { if (checking && connected && modelsReady && !connectionError && !busy) { checking = false; notice(''); } }
     function regionEvent(event) {
-      const discarded = overlaySession && (!event.valid || event.revision !== regionState.revision || event.text !== regionState.text);
+      const comicMode = isComic() || Boolean(overlaySession?.comic);
+      const discarded = !comicMode && overlaySession && (!event.valid || event.revision !== regionState.revision || event.text !== regionState.text);
       if (discarded) { if (busy) discardedTranslation = translationId; discardOverlaySession(); if (busy) { canceled = true; send('cancel'); } }
       regionState = event; $('source').value = event.text || ''; $('region').textContent = `${(event.text || '').length} ký tự`;
-      if (busy && !event.valid) { canceled = true; if (!discarded) progress('canceled'); send('cancel'); }
+      if (!comicMode && busy && !event.valid) { canceled = true; if (!discarded) progress('canceled'); send('cancel'); }
       controls();
+      if (comicMode) return;
       if (event.error && event.message) { notice(event.message, true); regionError = event.message; }
       else if (event.valid && regionError && $('notice').textContent === regionError) notice(event.message || '');
     }
@@ -281,37 +290,61 @@
       $('overlay-original').textContent = showingOriginal ? 'Xem bản dịch' : 'Xem bản gốc';
     }
     $('reading-mode').onchange = () => {
-      const overlay = $('reading-mode').value === 'overlay';
-      const modeChanged = panel.classList.contains('is-overlay') !== overlay;
-      panel.classList.toggle('is-overlay', overlay);
-      $('mode-text').setAttribute('aria-pressed', String(!overlay)); $('mode-overlay').setAttribute('aria-pressed', String(overlay));
-      $('overlay-controls').hidden = !overlay;
-      $('quick-translate').hidden = !overlay;
-      showTab(false); setCollapsed(overlay);
+      const mode = $('reading-mode').value;
+      const direct = isDirect(), comic = isComic();
+      const modeChanged = activeMode !== mode;
+      activeMode = mode;
+      panel.classList.toggle('is-overlay', direct);
+      $('mode-text').setAttribute('aria-pressed', String(mode === 'text'));
+      $('mode-overlay').setAttribute('aria-pressed', String(mode === 'overlay'));
+      $('mode-comic').setAttribute('aria-pressed', String(comic));
+      $('overlay-controls').hidden = !direct;
+      $('quick-translate').hidden = !direct;
+      showTab(false); setCollapsed(direct);
       if (modeChanged) {
         discardedTranslation = translationId; translationId = null;
         discardOverlaySession(); $('output').value = ''; outputCount();
         canceled = false; userCanceled = false; firstDelta = false; showingOriginal = false;
         $('overlay-original').setAttribute('aria-pressed', 'false'); $('overlay-original').textContent = 'Xem bản gốc';
+        if (production) send('overlayClear'); else { region.overlayEvent?.({type:'overlayClear'}); send('overlayClear'); }
       }
-      if (!overlay) { overlaySession = null; if (production) send('overlayClear'); else { region.overlayEvent?.({type:'overlayClear'}); send('overlayClear'); } }
+      if (comic) {
+        notice(comicState.message || 'Đang nhận diện ảnh truyện tranh…', Boolean(comicState.message && !comicState.valid));
+        send('comicDetect');
+      }
+      updateTooltip();
       controls();
     };
-    for (const mode of ['text','overlay']) $('mode-' + mode).onclick = () => { if (busy) return; $('reading-mode').value = mode; $('reading-mode').onchange(); };
+    for (const mode of ['text','overlay','comic']) $('mode-' + mode).onclick = () => { if (busy) return; $('reading-mode').value = mode; $('reading-mode').onchange(); };
     $('overlay-opacity').oninput = overlaySettings;
     $('overlay-original').onclick = () => { showingOriginal = !showingOriginal; overlaySettings(); };
     $('translate').onclick = event => {
       if ((production && !event.isTrusted) || busy || !promptsReady) return;
-      if (!region.state().valid) { regionState.valid = false; controls(); return; }
-      if (!regionState.text.trim() || regionState.text.length > 30000 || !selectedPrompt().text.trim()) { notice('Cần nội dung tối đa 30.000 ký tự và prompt không rỗng.', true); return; }
-      const overlay = $('reading-mode').value === 'overlay';
-      if (overlay && overlaySession?.completed) return;
-      const resume = overlay && Boolean(overlaySession);
-      if (overlay && !overlaySession) overlaySession = {promptName: selectedPrompt().name, promptValue: $('saved').value, instructions: selectedPrompt().text, model: $('model').value, modelName: $('model').selectedOptions[0]?.textContent || $('model').value, count: 0, total: regionState.count, completed: false};
-      discardedTranslation = null; canceled = false; userCanceled = false; firstDelta = !resume || overlaySession?.count === 0; busy = true; outputCount(); progress('waiting'); controls(); notice(overlay ? 'Đang dịch… Bạn có thể bấm Tạm dừng.' : 'Đang dịch… Bạn có thể bấm Hủy.');
-      if (overlay) paragraphProgress();
-      translationId = String(++request);
       const mode = $('reading-mode').value;
+      const direct = isDirect(), comic = isComic();
+      if (comic) {
+        if (!comicState.valid) { controls(); return; }
+        if (!selectedPrompt().text.trim()) { notice('Cần prompt không rỗng.', true); return; }
+      } else {
+        if (!region.state().valid) { regionState.valid = false; controls(); return; }
+        if (!regionState.text.trim() || regionState.text.length > 30000 || !selectedPrompt().text.trim()) { notice('Cần nội dung tối đa 30.000 ký tự và prompt không rỗng.', true); return; }
+      }
+      if (direct && overlaySession?.completed) return;
+      const resume = direct && Boolean(overlaySession);
+      if (direct && !overlaySession) overlaySession = {
+        comic,
+        promptName: selectedPrompt().name, promptValue: $('saved').value,
+        instructions: selectedPrompt().text, model: $('model').value,
+        modelName: $('model').selectedOptions[0]?.textContent || $('model').value,
+        count: 0, total: comic ? comicState.count : regionState.count, completed: false
+      };
+      discardedTranslation = null; canceled = false; userCanceled = false; firstDelta = !resume || overlaySession?.count === 0; busy = true; outputCount(); progress('waiting'); controls(); notice(direct ? 'Đang dịch… Bạn có thể bấm Tạm dừng.' : 'Đang dịch… Bạn có thể bấm Hủy.');
+      if (direct) paragraphProgress();
+      translationId = String(++request);
+      if (comic) {
+        transport.send({ type: 'translate', requestId: translationId, resume, input: { mode: 'comic', instructions: overlaySession?.instructions || selectedPrompt().text, model: overlaySession?.model || $('model').value } });
+        return;
+      }
       let paragraphs;
       if (!production) {
         try { if (mode === 'overlay') paragraphs = region.prepareOverlay(translationId, resume); else region.overlayEvent?.({type: 'overlayClear'}); }
@@ -319,7 +352,7 @@
       }
       transport.send({ type: 'translate', requestId: translationId, resume, input: { text: regionState.text, instructions: overlaySession?.instructions || selectedPrompt().text, model: overlaySession?.model || $('model').value, ...(mode === 'overlay' ? {mode, ...(paragraphs ? {paragraphs} : {})} : {}) } });
     };
-    $('cancel').onclick = () => { if (!busy || canceled) return; userCanceled = true; canceled = true; progress('canceled'); send('cancel'); controls(); notice(overlaySession ? 'Đang dừng… Giữ các đoạn hoàn chỉnh.' : 'Đã hủy. Bản nháp được giữ.', 'warning'); if (overlaySession) paragraphProgress(); };
+    $('cancel').onclick = () => { if (!busy || canceled) return; userCanceled = true; canceled = true; progress('canceled'); send('cancel'); controls(); notice(overlaySession ? (overlaySession.comic ? 'Đang dừng… Giữ các trang đã dịch.' : 'Đang dừng… Giữ các đoạn hoàn chỉnh.') : 'Đã hủy. Bản nháp được giữ.', 'warning'); if (overlaySession) paragraphProgress(); };
     function copyText(id, name) {
       return async () => {
         try { await navigator.clipboard.writeText($(id).value); notice(`Đã sao chép ${name}.`); }
@@ -329,15 +362,16 @@
     $('copy-source').onclick = copyText('source', 'bản gốc');
     $('copy').onclick = copyText('output', 'bản dịch');
     function showTab(settings, focus = false) {
+      const direct = isDirect();
       $('reading-mode-section').hidden = settings;
       for (const [id, active] of [['translation-tab', !settings], ['settings-tab', settings]]) {
         $(id).setAttribute('aria-selected', String(active)); $(id).tabIndex = active ? 0 : -1;
         if (active && focus) $(id).focus();
       }
       $('translation-view').hidden = settings; $('settings-view').hidden = !settings;
-      $('source-section').hidden = settings || $('reading-mode').value === 'overlay';
-      $('actions').hidden = $('reading-mode').value === 'overlay';
-      $('translation-result').hidden = settings || $('reading-mode').value === 'overlay'; $('translation-controls').hidden = settings; $('prompt-tooltip').hidden = true;
+      $('source-section').hidden = settings || direct;
+      $('actions').hidden = direct;
+      $('translation-result').hidden = settings || direct; $('translation-controls').hidden = settings; $('prompt-tooltip').hidden = true;
       if (settings && !$('template-name').value && !$('template-body').value) {
         $('template-list').value = selectedPrompt().name; $('template-list').onchange();
       }
@@ -350,7 +384,7 @@
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
       event.preventDefault(); showTab(event.key === 'End' || (event.key !== 'Home' && id === 'translation-tab'), true);
     };
-    function setCollapsed(collapsed) { const main = panel.querySelector('main'); main.hidden = collapsed; panel.classList.toggle('is-collapsed', main.hidden); $('collapse').textContent = main.hidden ? '+' : '−'; $('collapse').setAttribute('aria-expanded', String(!main.hidden)); $('collapse').setAttribute('aria-label', main.hidden ? 'Mở rộng' : 'Thu gọn'); $('compact-status').hidden = !main.hidden || $('reading-mode').value !== 'overlay'; if (production) send('layout', { collapsed: main.hidden }); }
+    function setCollapsed(collapsed) { const main = panel.querySelector('main'); main.hidden = collapsed; panel.classList.toggle('is-collapsed', main.hidden); $('collapse').textContent = main.hidden ? '+' : '−'; $('collapse').setAttribute('aria-expanded', String(!main.hidden)); $('collapse').setAttribute('aria-label', main.hidden ? 'Mở rộng' : 'Thu gọn'); $('compact-status').hidden = !main.hidden || !isDirect(); if (production) send('layout', { collapsed: main.hidden }); }
     $('collapse').onclick = () => setCollapsed(!panel.querySelector('main').hidden);
     $('quick-translate').onclick = event => { if (busy) $('cancel').onclick(event); else $('translate').onclick(event); };
     function close() { if (closed) return; closed = true; send('cancel'); transport.close(); clearInterval(heartbeat); region.close(); window.removeEventListener('pagehide', close); host.remove(); globalThis.__inkportClose = null; }
@@ -360,6 +394,11 @@
       if (event.requestId && event.requestId === discardedTranslation) { if (['done','error'].includes(event.type)) { busy = false; controls(); } return; }
       const active = !event.requestId || event.requestId === translationId;
       if (event.operation === 'translate' && !active) return;
+      if (event.type === 'comicState') {
+        comicState = { count: Number(event.count) || 0, valid: event.valid === true, message: String(event.message || '') };
+        controls();
+        if (isComic() && !busy && comicState.message) notice(comicState.message, !comicState.valid);
+      }
       if (event.type === 'status') { connected = Boolean(event.enabled && !event.expired); if (!connected) { connectionError = true; if (!busy) notice(event.expired ? 'Phiên đã hết hạn. Mở backend và kết nối lại ChatGPT. Bản nháp được giữ.' : 'Chưa được phép dịch. Mở backend, đăng nhập ChatGPT rồi Kết nối lại.', true); } controls(); readyNotice(); }
       if (event.type === 'models') { const old = overlaySession?.model || $('model').value; $('model').replaceChildren(new Option('Chọn model', '')); for (const model of event.models || []) $('model').add(new Option(model.name, model.slug)); if (event.models?.length) { const preferred = event.models.find(model => [model.slug, model.name].some(value => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '') === 'gpt6luna')); $('model').value = event.models.some(model => model.slug === old) ? old : (preferred || event.models[0]).slug; } if (overlaySession) { if (![...$('model').options].some(option => option.value === overlaySession.model)) $('model').add(new Option(overlaySession.modelName, overlaySession.model)); $('model').value = overlaySession.model; } modelsReady = true; if (!event.models?.length) { connectionError = true; if (!busy) notice('Chưa có model. Kiểm tra backend rồi Kết nối lại.', true); } controls(); readyNotice(); }
       if (event.type === 'prompts') {
@@ -372,6 +411,11 @@
       }
       if (event.type === 'saved') { const saved = pendingSaves.get(event.requestId); if (saved) { pendingSaves.delete(event.requestId); prompts = { ...prompts, [saved.name]: saved.prompt }; renderPrompts(); if (!overlaySession) $('saved').value = saved.name === defaultPrompt.name ? '' : saved.name; if ($('template-name').value.trim() === saved.name && $('template-body').value === saved.prompt) $('template-list').value = saved.name; updateTooltip(); $('template-create').disabled = false; notice('Đã lưu prompt. Có thể chọn trên trang Dịch.', false, 'template-notice'); } }
       if (event.type === 'overlayStart' && busy && active) { if (overlaySession) { overlaySession.count = event.count || 0; overlaySession.total = event.total || event.count; } overlaySettings(); paragraphProgress(); }
+      if (event.type === 'comicStart' && busy && active) { if (overlaySession) { overlaySession.count = event.count || 0; overlaySession.total = event.total || event.count; } overlaySettings(); paragraphProgress(); }
+      if (event.type === 'comicProgress' && busy && overlaySession && active) {
+        overlaySession.count = event.count; overlaySession.total = event.total;
+        progress('streaming'); paragraphProgress();
+      }
       if (event.type === 'paragraph' && busy && overlaySession && active) {
         if (firstDelta) { $('output').value = ''; overlaySession.texts = new Map(); firstDelta = false; }
         overlaySession.texts = overlaySession.texts || new Map();

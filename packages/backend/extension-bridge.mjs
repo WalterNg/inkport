@@ -1,11 +1,16 @@
 import { randomBytes, createHash } from 'node:crypto';
 import { PublicError, equalSecret } from './auth.mjs';
 import { createTranslationHarness } from './harness/index.mjs';
+import { validateComicTranslation, serveComicTranslation } from './comic.mjs';
 
 const extensionIdPattern = /^[a-p]{32}$/;
 const hash = value => createHash('sha256').update(value).digest('hex');
 
 export function validateTranslation(input) {
+  if (input?.mode === 'comic') {
+    validateComicTranslation(input);
+    return;
+  }
   for (const [field, limit] of [['text', 30000], ['instructions', 8000], ['model', 200]]) {
     if (typeof input?.[field] !== 'string' || !input[field].trim() || input[field].length > limit)
       throw new PublicError(`Trường ${field} bị thiếu hoặc vượt giới hạn ${limit} ký tự.`);
@@ -33,11 +38,19 @@ export async function serveTranslation(res, connection, input, bridgeSignal) {
   try {
     await connection.ensureSession();
     signal.throwIfAborted();
-    if (connection.busy) throw new PublicError('Một yêu cầu dịch đang chạy.', 409);
+    if (input.mode === 'comic') {
+      if (connection.busy || (connection.comicInFlight ?? 0) >= 2) throw new PublicError('Một yêu cầu dịch đang chạy.', 409);
+    } else {
+      if (connection.busy || (connection.comicInFlight ?? 0) > 0) throw new PublicError('Một yêu cầu dịch đang chạy.', 409);
+    }
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8' });
     res.flushHeaders();
-    const harness = createTranslationHarness(input);
-    await harness.run(connection, emit, signal);
+    if (input.mode === 'comic') {
+      await serveComicTranslation(connection, input, emit, signal);
+    } else {
+      const harness = createTranslationHarness(input);
+      await harness.run(connection, emit, signal);
+    }
   } catch (e) {
     if (!res.headersSent) throw e;
     emit({ type: 'error', message: e instanceof PublicError ? e.message : 'Kết nối bị gián đoạn. Bản dịch có thể chưa đầy đủ.', code: e instanceof PublicError ? e.code : '' });

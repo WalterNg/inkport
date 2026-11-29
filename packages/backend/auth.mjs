@@ -60,7 +60,7 @@ export class ChatGPTConnection {
   constructor({ dataDir, redirectUri, request = fetch, profileStore }) {
     this.profileStore = profileStore; this.generation = 0; this.persistence = Promise.resolve(); this.sessionAbort = new AbortController(); this.deletionPending = false;
     this.dataDir = dataDir; this.redirectUri = redirectUri; this.request = request;
-    this.profile = null; this.pending = null; this.busy = false; this.connecting = false; this.lastError = null;
+    this.profile = null; this.pending = null; this.busy = false; this.comicInFlight = 0; this.connecting = false; this.lastError = null;
     this.refreshing = null; this.refreshFailure = null; this.refreshCandidate = null;
   }
   async init() {
@@ -274,18 +274,24 @@ export class ChatGPTConnection {
     const list = Array.isArray(data.models) ? data.models : [];
     return list.filter(m => m.visibility === 'list' && typeof m.slug === 'string').map(m => ({ slug: m.slug, name: m.display_name ?? m.slug }));
   }
-  async translate({ text, instructions, model }, onEvent, signal) {
-    if (this.busy) throw new PublicError('Một yêu cầu dịch đang chạy.', 409);
-    this.busy = true;
+  async translate({ text, content, instructions, model, concurrent = false }, onEvent, signal) {
+    if (concurrent) {
+      if (this.busy || this.comicInFlight >= 2) throw new PublicError('Một yêu cầu dịch đang chạy.', 409);
+      this.comicInFlight++;
+    } else {
+      if (this.busy || this.comicInFlight > 0) throw new PublicError('Một yêu cầu dịch đang chạy.', 409);
+      this.busy = true;
+    }
     const generation = this.generation, sessionSignal = this.sessionAbort.signal;
     signal = signal ? AbortSignal.any([signal, sessionSignal]) : sessionSignal;
     try {
       const headers = await this.ensureSession();
       this.checkGeneration(generation);
       signal?.throwIfAborted();
+      const userContent = Array.isArray(content) ? content : text;
       const response = await this.request(`${RESOURCE}/responses`, { method: 'POST', redirect: 'error',
         signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(180000)]) : AbortSignal.timeout(180000), headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, instructions, input: [{ role: 'user', content: text }], store: false, stream: true }) });
+        body: JSON.stringify({ model, instructions, input: [{ role: 'user', content: userContent }], store: false, stream: true }) });
       if (!response.ok) { let body; try { body = await response.json(); } catch {} throw providerError(response.status, body); }
       let completed = false, translatedText = '', refusal = '';
       await readSSE(response.body, event => {
@@ -308,7 +314,7 @@ export class ChatGPTConnection {
           throw providerError(502, { error: event.error ?? event.response?.error ?? event });
       });
       if (!completed) throw new PublicError('Luồng trả lời đã dừng trước khi hoàn tất. Nội dung đang hiển thị có thể chưa đầy đủ.', 502);
-    } finally { this.busy = false; }
+    } finally { if (concurrent) this.comicInFlight = Math.max(0, this.comicInFlight - 1); else this.busy = false; }
   }
 }
 

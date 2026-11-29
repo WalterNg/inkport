@@ -22,7 +22,7 @@ export async function createPrototype({ port = 1455, dataDir = join(root, '.loca
     let size = 0; const chunks = [];
     for await (const chunk of req) {
       size += chunk.length;
-      if (size > ((req.url?.split('?')[0] === '/extension/translate' || req.url?.split('?')[0] === '/api/translate') ? 1100000 : 200000)) throw new PublicError('Nội dung vượt giới hạn thử nghiệm.', 413);
+      if (size > ((req.url?.split('?')[0] === '/extension/translate' || req.url?.split('?')[0] === '/api/translate') ? 6000000 : 200000)) throw new PublicError('Nội dung vượt giới hạn thử nghiệm.', 413);
       chunks.push(chunk);
     }
     try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }

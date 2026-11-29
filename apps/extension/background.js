@@ -96,11 +96,211 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
 function dispose(record) {
   if (record.closed) return;
   record.closed = true; record.controller?.abort(); record.validation?.reject(Error('Trang đã đóng.'));
+  if (record.comicPending) { for (const p of record.comicPending.values()) p.reject(Error('Trang đã đóng.')); record.comicPending.clear(); }
   clearInterval(record.timer);
   if (pages.get(record.tabId) === record) pages.delete(record.tabId);
   post(record.page, { type: 'close' });
   try { record.ui?.disconnect(); } catch {}
   try { record.page.disconnect(); } catch {}
+}
+function requestComicPage(record, payload, expectedType, signal, timeoutMs = 15000) {
+  return new Promise((resolve, reject) => {
+    if (!record.comicPending) record.comicPending = new Map();
+    const reqId = `${payload.requestId || 'comic'}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const cleanup = () => { clearTimeout(timer); signal?.removeEventListener('abort', abort); record.comicPending?.delete(reqId); };
+    const abort = () => { cleanup(); reject(Object.assign(Error('Đã hủy.'), { name: 'AbortError' })); };
+    const timer = setTimeout(() => { cleanup(); reject(Error('Không đọc được ảnh truyện trên trang. Hãy thử lại.')); }, timeoutMs);
+    record.comicPending.set(reqId, { requestId: reqId, expectedType, resolve(value) { cleanup(); resolve(value); }, reject(error) { cleanup(); reject(error); } });
+    signal?.addEventListener('abort', abort, { once: true });
+    if (signal?.aborted) { abort(); return; }
+    if (!post(record.page, { ...payload, requestId: reqId })) { cleanup(); reject(Error('Trang nguồn mất kết nối.')); }
+  });
+}
+function abortableSleep(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(Object.assign(Error('Đã hủy.'), { name: 'AbortError' })); return; }
+    const onAbort = () => { clearTimeout(timer); reject(Object.assign(Error('Đã hủy.'), { name: 'AbortError' })); };
+    const timer = setTimeout(() => { signal?.removeEventListener('abort', onAbort); resolve(); }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+async function readComicSliceStream(response, signal) {
+  const reader = response.body.getReader(), decoder = new TextDecoder();
+  let buffer = '', completed = false, bubbles = [], usage = null;
+  const stopReader = () => { reader.cancel().catch(() => {}); };
+  signal.addEventListener('abort', stopReader, { once: true });
+  try {
+    while (true) {
+      const chunk = await reader.read(); signal.throwIfAborted();
+      buffer += chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream: true });
+      let at;
+      while ((at = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, at); buffer = buffer.slice(at + 1); if (!line.trim()) continue;
+        const event = JSON.parse(line);
+        if (event.type === 'comicBubbles' && Array.isArray(event.bubbles)) bubbles = event.bubbles;
+        if (event.type === 'error') throw Error(event.message || 'Lỗi dịch trang truyện.');
+        if (event.type === 'done') { completed = true; usage = event.usage ?? null; return { bubbles, usage }; }
+      }
+      if (buffer.length > 4000000) throw Error('Khung dữ liệu vượt giới hạn.');
+      if (chunk.done) break;
+    }
+    if (!completed) throw Error('Luồng kết thúc sớm; trang truyện chưa dịch xong.');
+    return { bubbles, usage };
+  } finally {
+    signal.removeEventListener('abort', stopReader);
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+async function translateComic(record, message) {
+  if (record.controller) { post(record.ui, failure(Error('Một bản dịch đang chạy.'), 'translate', message.requestId)); return; }
+  const own = new AbortController(); record.controller = own; record.comicActive = true;
+  let terminal;
+  const send = event => { if (!record.closed && !own.signal.aborted) post(record.ui, { ...event, operation: 'translate', requestId: message.requestId }); };
+  try {
+    const instructions = message.input?.instructions, model = message.input?.model;
+    if (typeof instructions !== 'string' || !instructions.trim() || instructions.length > 8000 ||
+        typeof model !== 'string' || !model.trim() || model.length > 200) {
+      throw Error('Prompt hoặc model không hợp lệ.');
+    }
+    const config = JSON.stringify([instructions, model]);
+    if (message.resume === true && record.comicSession) {
+      if (record.comicSession.config !== config) {
+        throw Object.assign(Error('Cấu hình dịch đã thay đổi. Hãy đổi chế độ hoặc mở lại Inkport để bắt đầu lại.'), { code: 'SESSION_INVALID' });
+      }
+    } else {
+      if (record.comicSession && message.resume !== true) {
+        record.comicSession = null;
+        post(record.page, { type: 'overlayClear' });
+      }
+      const detected = await requestComicPage(record, { type: 'comicDetect', requestId: message.requestId }, 'comicState', own.signal);
+      if (!detected.valid || !detected.count) throw Error(detected.message || 'Không tìm thấy ảnh truyện tranh trên trang này.');
+      record.comicSession = { config, total: detected.count, donePages: new Set(), contextLines: [] };
+    }
+    const session = record.comicSession;
+    const inFlight = new Set();
+    const tempSkip = new Set();
+    let captureLock = Promise.resolve();
+    send({ type: 'comicStart', count: session.donePages.size, total: session.total });
+    if (session.donePages.size >= session.total) { terminal = { type: 'done' }; return; }
+
+    let pickLock = Promise.resolve();
+    const pickNextPage = () => {
+      const next = pickLock.then(async () => {
+        own.signal.throwIfAborted();
+        const plan = await requestComicPage(record, {
+          type: 'comicPlanNext',
+          requestId: message.requestId,
+          donePages: [...session.donePages],
+          inFlight: [...inFlight],
+          skipPages: [...tempSkip]
+        }, 'comicNext', own.signal);
+        if (plan.total > session.total) session.total = plan.total;
+        if (plan.nextPageIndex >= 0) inFlight.add(plan.nextPageIndex);
+        return plan;
+      });
+      pickLock = next.catch(() => {});
+      return next;
+    };
+
+    const processPage = async pageIndex => {
+      try {
+        own.signal.throwIfAborted();
+        let captured = await requestComicPage(record, { type: 'comicCapturePage', requestId: message.requestId, pageIndex }, 'comicCaptured', own.signal);
+        if (!captured.ok && (captured.notLoaded || captured.deferred)) {
+          tempSkip.add(pageIndex);
+          return;
+        }
+        if (!captured.ok && captured.corsBlocked && captured.rect && chrome.tabs?.captureVisibleTab) {
+          // Serialize visible-tab screenshots so two workers don't collide on hiding the panel frame.
+          const cropJob = captureLock.then(async () => {
+            own.signal.throwIfAborted();
+            const tab = await chrome.tabs.get(record.tabId);
+            const screenshotDataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 82 });
+            own.signal.throwIfAborted();
+            return requestComicPage(record, { type: 'comicCropCapture', requestId: message.requestId, pageIndex, screenshotDataUrl, rect: captured.rect }, 'comicCropped', own.signal);
+          });
+          captureLock = cropJob.catch(() => {});
+          captured = await cropJob;
+        }
+        if (!captured.ok || !Array.isArray(captured.slices) || !captured.slices.length) {
+          throw Error(captured.error || `Không đọc được ảnh ở trang ${pageIndex + 1}.`);
+        }
+
+        const sliceResults = [];
+        let pageBubbles = 0;
+        for (const slice of captured.slices) {
+          own.signal.throwIfAborted();
+          const context = session.contextLines.slice(-10).join('\n').slice(-1200);
+          const payload = {
+            mode: 'comic',
+            instructions,
+            model,
+            image: slice.dataUrl,
+            context,
+            pageIndex,
+            sliceIndex: slice.sliceIndex,
+            ...(Array.isArray(slice.candidates) && slice.candidates.length ? { candidates: slice.candidates } : {})
+          };
+          const response = await call('/extension/translate', payload, own.signal);
+          own.signal.throwIfAborted();
+          const { bubbles } = await readComicSliceStream(response, own.signal);
+          own.signal.throwIfAborted();
+          sliceResults.push({
+            sliceIndex: slice.sliceIndex,
+            yOffsetRatio: slice.yOffsetRatio,
+            heightRatio: slice.heightRatio,
+            bubbles
+          });
+          pageBubbles += bubbles.length;
+          for (const b of bubbles) {
+            if (b.translation) session.contextLines.push(b.translation);
+          }
+        }
+        if (session.contextLines.length > 24) session.contextLines = session.contextLines.slice(-24);
+        post(record.page, { type: 'comicRenderPage', requestId: message.requestId, pageIndex, sliceResults });
+        session.donePages.add(pageIndex);
+        send({ type: 'comicProgress', count: session.donePages.size, total: session.total, pageIndex, bubbles: pageBubbles });
+      } finally {
+        inFlight.delete(pageIndex);
+      }
+    };
+
+    const CONCURRENCY = 2;
+    let idlePolls = 0;
+    const worker = async () => {
+      while (!own.signal.aborted) {
+        const plan = await pickNextPage();
+        if (plan.nextPageIndex >= 0) {
+          idlePolls = 0;
+          await processPage(plan.nextPageIndex);
+          continue;
+        }
+        if (inFlight.size > 0) {
+          await abortableSleep(250, own.signal);
+          continue;
+        }
+        if (tempSkip.size > 0 || plan.pendingCount > 0) {
+          // Wait briefly for lazy-loaded images as the user scrolls, clearing tempSkip to retry in-view pages.
+          tempSkip.clear();
+          idlePolls++;
+          if (idlePolls > 120) break;
+          await abortableSleep(600, own.signal);
+          continue;
+        }
+        break;
+      }
+    };
+
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, Math.max(1, session.total)) }, () => worker()));
+    terminal = { type: 'done' };
+  } catch (e) {
+    if (e.code === 'SESSION_INVALID') { record.comicSession = null; post(record.page, { type: 'overlayClear' }); }
+    terminal = failure(e, 'translate', message.requestId);
+  } finally {
+    if (record.controller === own) { record.controller = null; record.comicActive = false; }
+    if (!record.closed && terminal) post(record.ui, { ...terminal, operation: 'translate', requestId: message.requestId });
+  }
 }
 function validateRegion(record, requestId, signal, mode, resume) {
   return new Promise((resolve, reject) => {
@@ -209,10 +409,24 @@ chrome.runtime.onConnect.addListener(port => {
         const region = { type: 'region', revision: message.revision, text: typeof message.text === 'string' ? message.text : '', count: Number(message.count) || 0,
           ...(message.type === 'validated' && Array.isArray(message.paragraphs) ? {paragraphs: message.paragraphs} : {}), valid: message.valid === true, message: typeof message.message === 'string' ? message.message : '', error: Boolean(message.error) };
         if (message.type === 'region') record.contextToken = null;
-        if (message.type === 'region' && (!region.valid || region.revision !== record.region?.revision || region.text !== record.region?.text)) { record.session = null; record.controller?.abort(); }
+        if (message.type === 'region' && (!region.valid || region.revision !== record.region?.revision || region.text !== record.region?.text)) {
+          record.session = null;
+          if (!record.comicActive) record.controller?.abort();
+        }
         record.region = region;
         if (message.type === 'validated' && record.validation?.requestId === message.requestId) record.validation.resolve(region);
-        else if (message.type === 'region') { post(record.ui, region); if (!region.valid) record.controller?.abort(); }
+        else if (message.type === 'region') { post(record.ui, region); if (!region.valid && !record.comicActive) record.controller?.abort(); }
+      }
+      if (message.type === 'comicState' || message.type === 'comicNext' || message.type === 'comicCaptured' || message.type === 'comicCropped') {
+        if (message.type === 'comicState') {
+          const comic = { type: 'comicState', count: Number(message.count) || 0, valid: message.valid === true, message: typeof message.message === 'string' ? message.message : '' };
+          record.comic = comic;
+          post(record.ui, comic);
+        }
+        const pending = record.comicPending?.get(message.requestId);
+        if (pending && pending.expectedType === message.type) {
+          pending.resolve(message);
+        }
       }
       if (message.type === 'close') dispose(record);
     });
@@ -230,7 +444,8 @@ chrome.runtime.onConnect.addListener(port => {
     try {
       if (type === 'heartbeat') { record.lastBeat = Date.now(); post(port, { type: 'heartbeat' }); return; }
       if (type === 'overlaySettings') { post(record.page, {type, visible: message.visible !== false, opacity: Number(message.opacity)}); return; }
-      if (type === 'overlayClear') { record.session = null; record.controller?.abort(); post(record.page, {type}); return; }
+      if (type === 'overlayClear') { record.session = null; record.comicSession = null; record.controller?.abort(); post(record.page, {type}); return; }
+      if (type === 'comicDetect') { post(record.page, { type: 'comicDetect', requestId }); return; }
       if (type === 'cancel') { record.controller?.abort(); return; }
       if (type === 'close') { dispose(record); return; }
       if (type === 'layout') { post(record.page, { type: 'layout', collapsed: message.collapsed === true }); return; }
@@ -239,7 +454,10 @@ chrome.runtime.onConnect.addListener(port => {
       if (type === 'promptsGet') { post(port, { type: 'prompts', requestId, prompts: await promptCollection() }); return; }
       if (type === 'promptSave') { await savePrompt(message.name, message.prompt); post(port, { type: 'saved', requestId }); return; }
       if (type === 'status' || type === 'models') { post(port, { type, requestId, ...await (await call('/extension/' + type)).json() }); return; }
-      if (type === 'translate') await translate(record, message);
+      if (type === 'translate') {
+        if (message.input?.mode === 'comic') await translateComic(record, message);
+        else await translate(record, message);
+      }
     } catch (e) { if (!record.closed) post(port, failure(e, type, requestId)); }
   });
 });
@@ -247,6 +465,6 @@ chrome.action.onClicked.addListener(async tab => {
   if (!tab.id || !/^https?:\/\//.test(tab.url || '')) { await chrome.runtime.openOptionsPage(); return; }
   try {
     await chrome.scripting.insertCSS({ target: { tabId: tab.id }, files: ['highlight.css'] });
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['detector.js', 'paragraphs.js', 'overlay.js', 'region.js', 'content.js'] });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['detector.js', 'paragraphs.js', 'overlay.js', 'comic.js', 'region.js', 'content.js'] });
   } catch { await chrome.runtime.openOptionsPage(); }
 });

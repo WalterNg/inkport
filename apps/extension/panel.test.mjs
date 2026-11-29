@@ -571,17 +571,41 @@ test('mở rộng từ thanh dịch trực tiếp cho chỉnh cấu hình và gi
   assert.deepEqual(s.messages.filter(m=>m.type==='layout').map(m=>m.collapsed),[true,false,true]);s.mounted.close();
 });
 
-test('thanh ba chế độ chọn bằng biểu tượng, khóa khi dịch và truyện tranh chưa hoạt động', () => {
+test('thanh ba chế độ chọn bằng biểu tượng, khóa khi dịch và hỗ trợ chế độ truyện tranh', () => {
   const s=setup({production:true});
   assert.equal(s.$('mode-text').getAttribute('aria-pressed'),'true');
-  s.$('mode-comic').click();assert.equal(s.$('reading-mode').value,'text');
+  s.$('mode-comic').click();assert.equal(s.$('reading-mode').value,'comic');
+  assert.equal(s.$('mode-comic').getAttribute('aria-pressed'),'true');
+  assert.equal(s.messages.some(m=>m.type==='comicDetect'),true);
   s.$('mode-overlay').click();assert.equal(s.$('reading-mode').value,'overlay');
   assert.equal(s.$('collapse').getAttribute('aria-expanded'),'false');
   assert.equal(s.$('mode-overlay').getAttribute('aria-pressed'),'true');
-  s.$('quick-translate').onclick({isTrusted:true});assert.equal(s.$('mode-text').disabled,true);
+  s.$('quick-translate').onclick({isTrusted:true});assert.equal(s.$('mode-text').disabled,true);assert.equal(s.$('mode-comic').disabled,true);
   s.$('mode-text').click();assert.equal(s.$('reading-mode').value,'overlay');
   s.receive({type:'done'});s.$('mode-text').click();assert.equal(s.$('reading-mode').value,'text');
   assert.equal(s.$('collapse').getAttribute('aria-expanded'),'true');assert.equal(s.$('mode-caption'),null);s.mounted.close();
+});
+
+test('chế độ truyện tranh nhận diện ảnh, gửi yêu cầu mode comic và cập nhật tiến độ theo trang', () => {
+  const s=setup({production:true});
+  s.$('mode-comic').click();
+  assert.equal(s.$('quick-translate').disabled,true);
+  s.receive({type:'comicState',count:4,valid:true,message:'Đã nhận diện 4 trang truyện tranh.'});
+  assert.equal(s.$('quick-translate').disabled,false);
+  s.$('quick-translate').onclick({isTrusted:true});
+  const req=s.messages.find(m=>m.type==='translate');
+  assert.equal(req.input.mode,'comic');
+  s.receive({type:'comicStart',requestId:req.requestId,count:0,total:4});
+  s.receive({type:'comicProgress',requestId:req.requestId,count:2,total:4,pageIndex:1,bubbles:5});
+  assert.match(s.$('translation-progress-label').textContent,/Đã dịch 2\/4 trang truyện/);
+  // Lỗi từ bộ nhận diện văn bản (region) không được ghi đè thông báo hay hủy dịch truyện tranh
+  s.doc.body.innerHTML='';
+  s.region.command('detect');
+  assert.match(s.$('compact-status').textContent,/Đã dịch 2\/4 trang truyện/);
+  assert.equal(s.messages.some(m=>m.type==='cancel'),false);
+  s.receive({type:'done',requestId:req.requestId});
+  assert.equal(s.$('quick-translate').disabled,true);
+  s.mounted.close();
 });
 
 test('dịch trực tiếp ẩn hai ô, hiện phần trăm độ che và xóa bản dịch khi về văn bản', () => {
@@ -688,7 +712,7 @@ test('mode tooltip warns in yellow only when leaving direct state; clicking proc
   assert.equal(s.$('mode-text-tooltip').classList.contains('is-warning'),true);
   assert.match(s.$('mode-text-tooltip').textContent,/Đổi chế độ sẽ xóa tiến trình và bản dịch hiện tại/);
   assert.equal(s.$('mode-text-tooltip').getAttribute('role'),'tooltip');
-  assert.equal(s.$('mode-overlay-tooltip').classList.contains('is-warning'),false);assert.equal(s.$('mode-comic-tooltip').classList.contains('is-warning'),false);
+  assert.equal(s.$('mode-overlay-tooltip').classList.contains('is-warning'),false);assert.equal(s.$('mode-comic-tooltip').classList.contains('is-warning'),true);
   s.window.confirm=()=>{throw Error('Không được hỏi xác nhận')};s.$('mode-text').click();
   assert.equal(s.$('reading-mode').value,'text');assert.equal(s.$('output').value,'');assert.equal(s.$('notice').textContent,'');
   assert.equal(s.$('mode-text-tooltip').classList.contains('is-warning'),false);s.mounted.close();
