@@ -124,7 +124,7 @@ function abortableSleep(ms, signal) {
     signal?.addEventListener('abort', onAbort, { once: true });
   });
 }
-async function readComicSliceStream(response, signal) {
+async function readComicSliceStream(response, signal, onBubble) {
   const reader = response.body.getReader(), decoder = new TextDecoder();
   let buffer = '', completed = false, bubbles = [], usage = null;
   const stopReader = () => { reader.cancel().catch(() => {}); };
@@ -137,6 +137,10 @@ async function readComicSliceStream(response, signal) {
       while ((at = buffer.indexOf('\n')) >= 0) {
         const line = buffer.slice(0, at); buffer = buffer.slice(at + 1); if (!line.trim()) continue;
         const event = JSON.parse(line);
+        if (event.type === 'comicBubble' && event.bubble) {
+          bubbles.push(event.bubble);
+          onBubble?.(event.bubble);
+        }
         if (event.type === 'comicBubbles' && Array.isArray(event.bubbles)) bubbles = event.bubbles;
         if (event.type === 'error') throw Error(event.message || 'Lỗi dịch trang truyện.');
         if (event.type === 'done') { completed = true; usage = event.usage ?? null; return { bubbles, usage }; }
@@ -253,7 +257,18 @@ async function translateComic(record, message) {
             try {
               const response = await call('/extension/translate', payload, own.signal);
               own.signal.throwIfAborted();
-              ({ bubbles } = await readComicSliceStream(response, own.signal));
+              ({ bubbles } = await readComicSliceStream(response, own.signal, bubble => {
+                if (own.signal.aborted) return;
+                post(record.page, {
+                  type: 'comicRenderBubble',
+                  requestId: message.requestId,
+                  pageIndex,
+                  sliceIndex: slice.sliceIndex,
+                  yOffsetRatio: slice.yOffsetRatio,
+                  heightRatio: slice.heightRatio,
+                  bubble
+                });
+              }));
               break;
             } catch (err) {
               if (own.signal.aborted || err?.name === 'AbortError' || attempt === 1) throw err;

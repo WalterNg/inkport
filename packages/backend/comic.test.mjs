@@ -103,14 +103,17 @@ test('serveComicTranslation sends multimodal input_image content and emits comic
   assert.equal(capturedRequest.content[1].type, 'input_image');
   assert.equal(capturedRequest.content[1].image_url, SAMPLE_IMG);
 
-  assert.equal(events.length, 2);
-  assert.equal(events[0].type, 'comicBubbles');
-  assert.equal(events[0].pageIndex, 2);
-  assert.equal(events[0].sliceIndex, 1);
-  assert.equal(events[0].bubbles.length, 1);
-  assert.equal(events[0].bubbles[0].translation, 'Xin chào!');
-  assert.equal(events[1].type, 'done');
-  assert.deepEqual(events[1].usage, { total_tokens: 123 });
+  const summary = events.find(e => e.type === 'comicBubbles');
+  const streamed = events.filter(e => e.type === 'comicBubble');
+  const doneEvent = events.at(-1);
+  assert.equal(streamed.length, 1);
+  assert.equal(streamed[0].bubble.translation, 'Xin chào!');
+  assert.equal(summary.pageIndex, 2);
+  assert.equal(summary.sliceIndex, 1);
+  assert.equal(summary.bubbles.length, 1);
+  assert.equal(summary.bubbles[0].translation, 'Xin chào!');
+  assert.equal(doneEvent.type, 'done');
+  assert.deepEqual(doneEvent.usage, { total_tokens: 123 });
 });
 
 test('buildComicUserContent works without previous context', () => {
@@ -165,13 +168,53 @@ test('Set-of-Mark mode maps item IDs to exact candidate bboxes and accepts optio
   }, e => events.push(e));
 
   assert.equal(capturedReq.concurrent, true);
-  assert.equal(events[0].type, 'comicBubbles');
-  assert.equal(events[0].bubbles.length, 3);
-  assert.deepEqual(events[0].bubbles[0].bbox, [300, 500, 480, 780]);
-  assert.equal(events[0].bubbles[0].kind, 'narration');
-  assert.deepEqual(events[0].bubbles[1].bbox, [50, 60, 220, 340]);
-  assert.equal(events[0].bubbles[1].kind, 'shout');
-  assert.deepEqual(events[0].bubbles[2].bbox, [700, 100, 820, 380]);
+  const summary = events.find(e => e.type === 'comicBubbles');
+  assert.equal(summary.bubbles.length, 3);
+  assert.deepEqual(summary.bubbles[0].bbox, [300, 500, 480, 780]);
+  assert.equal(summary.bubbles[0].kind, 'narration');
+  assert.deepEqual(summary.bubbles[1].bbox, [50, 60, 220, 340]);
+  assert.equal(summary.bubbles[1].kind, 'shout');
+  assert.deepEqual(summary.bubbles[2].bbox, [700, 100, 820, 380]);
+});
+
+test('serveComicTranslation streams NDJSON comicBubble events incrementally as each line completes', async () => {
+  const candidates = [
+    { id: 1, bbox: [40, 50, 200, 320], shape: 'oval', bgColor: '#ffffff' },
+    { id: 2, bbox: [280, 400, 460, 720], shape: 'oval', bgColor: '#ffffff' }
+  ];
+  const emittedDuringStream = [];
+  const fakeConnection = {
+    async translate(_req, onEvent) {
+      onEvent({ type: 'delta', text: '{"id":1,"kind":"dialogue","original":"Hi","translation":"Chào!"}\n' });
+      // Bubble #1 must already be emitted before bubble #2 even arrives!
+      emittedDuringStream.push('after-line-1');
+      onEvent({ type: 'delta', text: '{"id":2,"kind":"shout","original":"Run!","translation":"Chạy đi!"}\n' });
+      onEvent({ type: 'delta', text: '{"bbox":[600,100,750,350],"kind":"narration","original":"Later","translation":"Sau đó"}\n' });
+      onEvent({ type: 'done', usage: null });
+    }
+  };
+
+  const events = [];
+  await serveComicTranslation(fakeConnection, {
+    mode: 'comic',
+    instructions: 'Dịch ngắn gọn.',
+    model: 'gpt-5',
+    image: SAMPLE_IMG,
+    candidates,
+    pageIndex: 0,
+    sliceIndex: 0
+  }, e => {
+    events.push(e);
+    if (e.type === 'comicBubble') emittedDuringStream.push(e.bubble.translation);
+  });
+
+  // Verify incremental emission order: Chào! arrived BEFORE after-line-1
+  assert.equal(emittedDuringStream[0], 'Chào!');
+  assert.equal(emittedDuringStream[1], 'after-line-1');
+  assert.equal(emittedDuringStream[2], 'Chạy đi!');
+  assert.equal(emittedDuringStream[3], 'Sau đó');
+  const summary = events.find(e => e.type === 'comicBubbles');
+  assert.equal(summary.bubbles.length, 3);
 });
 
 test('fetchComicImage blocks private/loopback hosts and fetches public images with origin Referer', async () => {

@@ -271,6 +271,19 @@
         }
       })();
     }
+    if (event.type === 'comicRenderBubble' && Comic) {
+      const page = comicPages[event.pageIndex];
+      if (page && page.element.isConnected && event.bubble) {
+        if (!comicOverlay) comicOverlay = Comic.createComicOverlay();
+        const mapped = Comic.mapSliceBubbleToImage(event.bubble, {
+          yOffsetRatio: event.yOffsetRatio ?? 0,
+          heightRatio: event.heightRatio ?? 1
+        });
+        const canvases = comicSliceCanvases.get(event.pageIndex);
+        const primaryCanvas = canvases?.length === 1 ? canvases[0] : null;
+        comicOverlay.addPageBubble(page.element, mapped, primaryCanvas);
+      }
+    }
     if (event.type === 'comicRenderPage' && Comic) {
       const page = comicPages[event.pageIndex];
       if (page && page.element.isConnected) {

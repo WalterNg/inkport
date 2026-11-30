@@ -58,26 +58,31 @@ export function buildComicInstructions(input) {
 
 NHIỆM VỤ:
 Ảnh truyện tranh đã được khoanh khung và đánh số sẵn các vùng bong bóng ứng viên: #1, #2, #3...
-Hãy đọc chữ bên trong từng khung được đánh số và dịch sang tiếng Việt thật NGẮN GỌN, tự nhiên, khẩu ngữ như lời thoại truyện tranh.
+Hãy đọc chữ bên trong từng khung theo thứ tự đọc từ trên xuống dưới và dịch sang tiếng Việt thật NGẮN GỌN, tự nhiên, khẩu ngữ như lời thoại truyện tranh.
 
 QUY TẮC BẮT BUỘC:
-1. Chỉ đưa vào "items" những khung số thực sự chứa lời thoại, suy nghĩ hoặc hộp dẫn chuyện. BỎ QUA khung trống, nền tranh, hoặc chữ tượng thanh (SFX).
+1. Chỉ xuất những khung số thực sự chứa lời thoại, suy nghĩ hoặc hộp dẫn chuyện. BỎ QUA khung trống, nền tranh, hoặc chữ tượng thanh (SFX).
 2. TUYỆT ĐỐI khớp đúng số id với nội dung nằm BÊN TRONG khung có số đó. Không đảo chéo nội dung giữa các số.
 3. Không dịch chữ tượng thanh / hiệu ứng âm thanh vẽ tay ngoài bóng (SFX). Không để sót chữ Hán, kana, hangul hay tiếng Anh trong bản dịch.
 4. Nếu có ngữ cảnh trang trước, giữ nhất quán tên riêng và cách xưng hô.
-5. BẮT BUỘC kiểm tra toàn bộ ảnh sau khi xem các khung đã đánh số: nếu có BẤT KỲ bong bóng thoại, bong bóng suy nghĩ hay hộp dẫn chuyện nào KHÔNG có khung số (ví dụ bong bóng bị cắt ở mép trên/dưới ảnh, bong bóng viền mờ/không viền, hoặc bong bóng nền tối), PHẢI thêm đầy đủ vào "extra" với "bbox":[y1,x1,y2,x2] (tọa độ 0..1000). TUYỆT ĐỐI KHÔNG BỎ SÓT LỜI THOẠI NÀO. Nếu mọi lời thoại đều đã có khung số thì để "extra":[].
+5. BẮT BUỘC kiểm tra toàn bộ ảnh: nếu có BẤT KỲ bong bóng thoại, bong bóng suy nghĩ hay hộp dẫn chuyện nào KHÔNG có khung số (ví dụ bong bóng bị cắt ở mép trên/dưới ảnh, bong bóng viền mờ/không viền, hoặc bong bóng nền tối), PHẢI xuất thêm một dòng JSON dùng "bbox":[y1,x1,y2,x2] (tọa độ 0..1000). TUYỆT ĐỐI KHÔNG BỎ SÓT LỜI THOẠI NÀO.
 
 ${userBlock}
 
-ĐẦU RA DUY NHẤT MỘT JSON GỌN (không markdown, không giải thích):
-{"items":[{"id":1,"kind":"dialogue","original":"chữ gốc","translation":"bản dịch ngắn"}],"extra":[]}
+ĐỊNH DẠNG ĐẦU RA BẮT BUỘC (NDJSON — MỖI DÒNG ĐÚNG MỘT OBJECT JSON HOÀN CHỈNH, KHÔNG MARKDOWN, KHÔNG MẢNG BAO NGOÀI, KHÔNG GIẢI THÍCH):
+- Với khung đã đánh số:
+{"id":1,"kind":"dialogue","original":"chữ gốc","translation":"bản dịch ngắn"}
+- Với bong bóng bị sót chưa có số:
+{"bbox":[y1,x1,y2,x2],"kind":"dialogue","original":"chữ gốc","translation":"bản dịch ngắn"}
+- Nếu ảnh không có lời thoại nào:
+{"empty":true}
 Trong đó "kind" là một trong: "dialogue" | "shout" | "thought" | "narration".`;
   }
 
   return `Bạn là biên dịch viên truyện tranh (manga, manhua, manhwa, comic) dịch sang tiếng Việt.
 
 NHIỆM VỤ:
-Phát hiện tất cả bong bóng thoại, bong bóng suy nghĩ và hộp dẫn chuyện trong ảnh, rồi dịch sang tiếng Việt NGẮN GỌN, tự nhiên, khẩu ngữ.
+Phát hiện tất cả bong bóng thoại, bong bóng suy nghĩ và hộp dẫn chuyện trong ảnh theo thứ tự từ trên xuống dưới, rồi dịch sang tiếng Việt NGẮN GỌN, tự nhiên, khẩu ngữ.
 
 QUY TẮC:
 1. Bỏ qua hoàn toàn chữ tượng thanh (SFX). Không để sót ngoại ngữ trong bản dịch.
@@ -86,9 +91,9 @@ QUY TẮC:
 
 ${userBlock}
 
-ĐẦU RA DUY NHẤT MỘT JSON GỌN (không markdown, không giải thích):
-{"bubbles":[{"bbox":[y1,x1,y2,x2],"kind":"dialogue","shape":"oval","original":"chữ gốc","translation":"bản dịch ngắn","style":{"textColor":"#111111","bgColor":"#ffffff","bold":false,"italic":false,"stroke":false,"align":"center"}}]}
-Nếu không có thoại, trả về: {"bubbles":[]}`;
+ĐỊNH DẠNG ĐẦU RA BẮT BUỘC (NDJSON — MỖI DÒNG ĐÚNG MỘT OBJECT JSON HOÀN CHỈNH, KHÔNG MARKDOWN, KHÔNG MẢNG BAO NGOÀI):
+{"bbox":[y1,x1,y2,x2],"kind":"dialogue","shape":"oval","original":"chữ gốc","translation":"bản dịch ngắn","style":{"textColor":"#111111","bgColor":"#ffffff","bold":false,"italic":false,"stroke":false,"align":"center"}}
+Nếu không có thoại, xuất đúng 1 dòng: {"empty":true}`;
 }
 
 export function buildComicUserContent(input) {
@@ -229,6 +234,74 @@ export function parseComicBubbles(rawText, candidates = null) {
   return bubbles;
 }
 
+export function createComicStreamParser(candidates, onBubble) {
+  const byId = Array.isArray(candidates) && candidates.length > 0
+    ? new Map(candidates.map(c => [c.id, c]))
+    : null;
+  const usedIds = new Set();
+  const emitted = [];
+  let buffer = '';
+  let fullRaw = '';
+  let sawEmpty = false;
+
+  function processLine(line) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('```')) return;
+    let obj;
+    try { obj = JSON.parse(trimmed); } catch { return; }
+    if (!obj || typeof obj !== 'object') return;
+    if (obj.empty === true) { sawEmpty = true; return; }
+    // Skip legacy wrapper objects on single-line parse; finish() handles them if nothing streamed.
+    if (Array.isArray(obj.items) || Array.isArray(obj.bubbles)) return;
+
+    let clean = null;
+    if (byId && obj.id !== undefined) {
+      const id = Number(obj.id);
+      if (Number.isInteger(id) && !usedIds.has(id) && byId.has(id)) {
+        usedIds.add(id);
+        const cand = byId.get(id);
+        clean = sanitizeBubble(obj, cand.bbox, cand.shape, cand.bgColor);
+      }
+    } else if (Array.isArray(obj.bbox)) {
+      clean = sanitizeBubble(obj);
+    }
+
+    if (clean) {
+      emitted.push(clean);
+      onBubble?.(clean);
+    }
+  }
+
+  return {
+    push(chunk) {
+      if (typeof chunk !== 'string' || !chunk) return;
+      fullRaw += chunk;
+      buffer += chunk;
+      let nl;
+      while ((nl = buffer.indexOf('\n')) !== -1) {
+        const line = buffer.slice(0, nl);
+        buffer = buffer.slice(nl + 1);
+        processLine(line);
+      }
+    },
+    finish() {
+      if (buffer.trim()) {
+        processLine(buffer);
+        buffer = '';
+      }
+      // Graceful fallback if model returned a single legacy JSON object ({items:[...]} or {bubbles:[...]})
+      if (!emitted.length && !sawEmpty && fullRaw.trim()) {
+        const fallback = parseComicBubbles(fullRaw, candidates);
+        for (const bubble of fallback) {
+          emitted.push(bubble);
+          onBubble?.(bubble);
+        }
+      }
+      return emitted;
+    }
+  };
+}
+
 export async function serveComicTranslation(connection, input, emit, signal) {
   const request = {
     model: input.model,
@@ -236,17 +309,21 @@ export async function serveComicTranslation(connection, input, emit, signal) {
     content: buildComicUserContent(input),
     concurrent: true
   };
-  let rawText = '';
+  const pageIndex = input.pageIndex ?? 0;
+  const sliceIndex = input.sliceIndex ?? 0;
   let usage = null;
+  const parser = createComicStreamParser(input.candidates, bubble => {
+    emit({ type: 'comicBubble', pageIndex, sliceIndex, bubble });
+  });
   await connection.translate(request, event => {
-    if (event.type === 'delta' && typeof event.text === 'string') rawText += event.text;
+    if (event.type === 'delta' && typeof event.text === 'string') parser.push(event.text);
     if (event.type === 'done') usage = event.usage ?? null;
   }, signal);
-  const bubbles = parseComicBubbles(rawText, input.candidates);
+  const bubbles = parser.finish();
   emit({
     type: 'comicBubbles',
-    pageIndex: input.pageIndex ?? 0,
-    sliceIndex: input.sliceIndex ?? 0,
+    pageIndex,
+    sliceIndex,
     bubbles
   });
   emit({ type: 'done', usage });

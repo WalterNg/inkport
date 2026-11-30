@@ -968,6 +968,46 @@
       }
     }
 
+    function createBubbleEntry(image, bubble, sampledCanvas) {
+      const style = bubble.style || {};
+      const bgColor = sampledCanvas
+        ? sampleBubbleBgColor(sampledCanvas, bubble.bbox, style.bgColor || '#ffffff')
+        : (style.bgColor || '#ffffff');
+      const textColor = ensureReadableTextColor(style.textColor || '#111111', bgColor);
+
+      const box = document.createElement('div');
+      box.dataset.inkport = 'comic-bubble';
+      box.dataset.kind = bubble.kind || 'dialogue';
+      // position:absolute on documentElement locks bubbles to page content at native scroll FPS!
+      box.style.cssText = 'all:initial;position:absolute;z-index:2147483644;box-sizing:border-box;display:flex;align-items:center;justify-content:center;pointer-events:none;overflow:hidden;';
+
+      const textEl = document.createElement('span');
+      textEl.textContent = bubble.translation;
+      const align = style.align || (bubble.kind === 'narration' ? 'left' : 'center');
+      const strokeCss = style.stroke
+        ? (luminance(hexToRgb(textColor)) > 140
+          ? 'text-shadow:-1px -1px 0 #111,1px -1px 0 #111,-1px 1px 0 #111,1px 1px 0 #111;'
+          : 'text-shadow:-1px -1px 0 #fff,1px -1px 0 #fff,-1px 1px 0 #fff,1px 1px 0 #fff;')
+        : '';
+      textEl.style.cssText = `display:block;width:100%;font-family:${fontStackFor(bubble.kind)};font-weight:${style.bold || bubble.kind === 'shout' ? 800 : 500};font-style:${style.italic || bubble.kind === 'thought' ? 'italic' : 'normal'};text-transform:${bubble.kind === 'shout' ? 'uppercase' : 'none'};text-align:${align};color:${textColor};white-space:pre-wrap;overflow-wrap:break-word;word-break:normal;text-wrap:balance;${strokeCss}`;
+      box.append(textEl);
+      document.documentElement.append(box);
+      return { image, data: bubble, box, textEl, bgColor, textColor, sizeKey: null, fit: null };
+    }
+
+    function addPageBubble(image, bubble, sampledCanvas = null) {
+      if (closed || !image || !bubble) return;
+      let page = pages.get(image);
+      if (!page) {
+        observer.observe(image);
+        page = { bubbles: [] };
+        pages.set(image, page);
+      }
+      if (page.bubbles.some(existing => bboxIoU(existing.data.bbox, bubble.bbox) > 0.45)) return;
+      page.bubbles.push(createBubbleEntry(image, bubble, sampledCanvas));
+      schedule();
+    }
+
     function setPageBubbles(image, bubbles, sampledCanvas = null) {
       if (closed || !image) return;
       const existing = pages.get(image);
@@ -977,33 +1017,7 @@
         observer.observe(image);
       }
 
-      const entries = [];
-      for (const bubble of bubbles) {
-        const style = bubble.style || {};
-        const bgColor = sampledCanvas
-          ? sampleBubbleBgColor(sampledCanvas, bubble.bbox, style.bgColor || '#ffffff')
-          : (style.bgColor || '#ffffff');
-        const textColor = ensureReadableTextColor(style.textColor || '#111111', bgColor);
-
-        const box = document.createElement('div');
-        box.dataset.inkport = 'comic-bubble';
-        box.dataset.kind = bubble.kind || 'dialogue';
-        // position:absolute on documentElement locks bubbles to page content at native scroll FPS!
-        box.style.cssText = 'all:initial;position:absolute;z-index:2147483644;box-sizing:border-box;display:flex;align-items:center;justify-content:center;pointer-events:none;overflow:hidden;';
-
-        const textEl = document.createElement('span');
-        textEl.textContent = bubble.translation;
-        const align = style.align || (bubble.kind === 'narration' ? 'left' : 'center');
-        const strokeCss = style.stroke
-          ? (luminance(hexToRgb(textColor)) > 140
-            ? 'text-shadow:-1px -1px 0 #111,1px -1px 0 #111,-1px 1px 0 #111,1px 1px 0 #111;'
-            : 'text-shadow:-1px -1px 0 #fff,1px -1px 0 #fff,-1px 1px 0 #fff,1px 1px 0 #fff;')
-          : '';
-        textEl.style.cssText = `display:block;width:100%;font-family:${fontStackFor(bubble.kind)};font-weight:${style.bold || bubble.kind === 'shout' ? 800 : 500};font-style:${style.italic || bubble.kind === 'thought' ? 'italic' : 'normal'};text-transform:${bubble.kind === 'shout' ? 'uppercase' : 'none'};text-align:${align};color:${textColor};white-space:pre-wrap;overflow-wrap:break-word;word-break:normal;text-wrap:balance;${strokeCss}`;
-        box.append(textEl);
-        document.documentElement.append(box);
-        entries.push({ image, data: bubble, box, textEl, bgColor, textColor, sizeKey: null, fit: null });
-      }
+      const entries = bubbles.map(bubble => createBubbleEntry(image, bubble, sampledCanvas));
       pages.set(image, { bubbles: entries });
       schedule();
     }
@@ -1018,6 +1032,7 @@
     window.addEventListener('blur', endComparison);
 
     return {
+      addPageBubble,
       setPageBubbles,
       settings(options = {}) {
         endComparison();
