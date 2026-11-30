@@ -217,6 +217,43 @@ test('serveComicTranslation streams NDJSON comicBubble events incrementally as e
   assert.equal(summary.bubbles.length, 3);
 });
 
+test('serveComicTranslation sends reasoning low by default and falls back cleanly when unsupported', async () => {
+  const seenReasonings = [];
+  const fakeConnection = {
+    async translate(req, onEvent) {
+      seenReasonings.push(req.reasoning ?? null);
+      if (req.reasoning) {
+        const err = new Error('Model does not support reasoning');
+        err.status = 400;
+        throw err;
+      }
+      onEvent({ type: 'delta', text: '{"bbox":[100,100,250,350],"kind":"dialogue","original":"Yo","translation":"Này"}\n' });
+      onEvent({ type: 'done', usage: null });
+    }
+  };
+
+  const events1 = [];
+  await serveComicTranslation(fakeConnection, {
+    mode: 'comic',
+    instructions: 'Dịch ngắn gọn.',
+    model: 'legacy-vision-model',
+    image: SAMPLE_IMG
+  }, e => events1.push(e));
+
+  assert.deepEqual(seenReasonings, [{ effort: 'low' }, null]);
+  assert.equal(events1.find(e => e.type === 'comicBubbles').bubbles.length, 1);
+
+  // Second call for the same unsupported model skips reasoning immediately without retry
+  const events2 = [];
+  await serveComicTranslation(fakeConnection, {
+    mode: 'comic',
+    instructions: 'Dịch ngắn gọn.',
+    model: 'legacy-vision-model',
+    image: SAMPLE_IMG
+  }, e => events2.push(e));
+  assert.deepEqual(seenReasonings, [{ effort: 'low' }, null, null]);
+});
+
 test('fetchComicImage blocks private/loopback hosts and fetches public images with origin Referer', async () => {
   assert.equal(isPrivateOrReservedIp('127.0.0.1'), true);
   assert.equal(isPrivateOrReservedIp('10.0.0.5'), true);

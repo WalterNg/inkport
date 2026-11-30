@@ -302,8 +302,10 @@ export function createComicStreamParser(candidates, onBubble) {
   };
 }
 
+const unsupportedReasoningModels = new Set();
+
 export async function serveComicTranslation(connection, input, emit, signal) {
-  const request = {
+  const baseRequest = {
     model: input.model,
     instructions: buildComicInstructions(input),
     content: buildComicUserContent(input),
@@ -311,22 +313,47 @@ export async function serveComicTranslation(connection, input, emit, signal) {
   };
   const pageIndex = input.pageIndex ?? 0;
   const sliceIndex = input.sliceIndex ?? 0;
-  let usage = null;
-  const parser = createComicStreamParser(input.candidates, bubble => {
-    emit({ type: 'comicBubble', pageIndex, sliceIndex, bubble });
-  });
-  await connection.translate(request, event => {
-    if (event.type === 'delta' && typeof event.text === 'string') parser.push(event.text);
-    if (event.type === 'done') usage = event.usage ?? null;
-  }, signal);
-  const bubbles = parser.finish();
+  const runOnce = async withLowReasoning => {
+    let usage = null;
+    let sawDelta = false;
+    const parser = createComicStreamParser(input.candidates, bubble => {
+      emit({ type: 'comicBubble', pageIndex, sliceIndex, bubble });
+    });
+    const req = withLowReasoning ? { ...baseRequest, reasoning: { effort: 'low' } } : baseRequest;
+    try {
+      await connection.translate(req, event => {
+        if (event.type === 'delta' && typeof event.text === 'string') {
+          sawDelta = true;
+          parser.push(event.text);
+        }
+        if (event.type === 'done') usage = event.usage ?? null;
+      }, signal);
+      return { bubbles: parser.finish(), usage };
+    } catch (err) {
+      err._sawDelta = sawDelta;
+      throw err;
+    }
+  };
+
+  let result;
+  const tryLow = !unsupportedReasoningModels.has(input.model);
+  try {
+    result = await runOnce(tryLow);
+  } catch (err) {
+    const canFallback = tryLow && !err?._sawDelta && !signal?.aborted && err?.name !== 'AbortError' &&
+      ![401, 403, 429].includes(err?.status);
+    if (!canFallback) throw err;
+    unsupportedReasoningModels.add(input.model);
+    result = await runOnce(false);
+  }
+
   emit({
     type: 'comicBubbles',
     pageIndex,
     sliceIndex,
-    bubbles
+    bubbles: result.bubbles
   });
-  emit({ type: 'done', usage });
+  emit({ type: 'done', usage: result.usage });
 }
 
 export function isPrivateOrReservedIp(ip) {
