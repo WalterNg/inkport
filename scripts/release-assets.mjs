@@ -1,4 +1,4 @@
-import { copyFile, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
@@ -6,10 +6,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const projectRoot = fileURLToPath(new URL('../', import.meta.url));
 export const downloadNames = [
-  'InkPort-Windows-x64.zip',
-  'InkPort-macOS-arm64.zip',
   'InkPort-Windows-x64.exe',
   'InkPort-macOS-arm64.dmg',
+  'InkPort-extension.zip',
 ];
 
 export function validateTag(tag, version) {
@@ -21,23 +20,21 @@ export async function prepareDownloads(root, target, arch) {
   if (!((target === 'mac' && arch === 'arm64') || (target === 'win' && arch === 'x64')))
     throw Error('Chỉ hỗ trợ mac arm64 hoặc win x64.');
   // Chỉ runner build cần thư viện ZIP; bước check tag/publish vẫn chạy không cần npm ci.
-  const { createDownloadBundle } = await import('./download-bundles.mjs');
-  const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
-  const zipName = target === 'mac' ? downloadNames[1] : downloadNames[0];
-  const installerName = target === 'mac' ? downloadNames[3] : downloadNames[2];
-  const suffix = target === 'mac' ? 'dmg' : 'exe';
-  await createDownloadBundle(root, target, arch, zipName);
-  await copyFile(
-    join(root, 'dist/releases', `InkPort-${version}-${target}-${arch}-unsigned.${suffix}`),
-    join(root, 'dist/downloads', installerName)
-  );
-  return [zipName, installerName];
+  const { stageInstaller, createExtensionBundle } = await import('./download-bundles.mjs');
+  await rm(join(root, 'dist/downloads'), { recursive: true, force: true });
+  if (target === 'mac') {
+    await stageInstaller(root, 'mac', 'arm64', downloadNames[1]);
+    await createExtensionBundle(root, downloadNames[2]);
+    return [downloadNames[1], downloadNames[2]];
+  }
+  await stageInstaller(root, 'win', 'x64', downloadNames[0]);
+  return [downloadNames[0]];
 }
 
 export async function verifyDownloads(directory) {
   const files = (await readdir(directory)).filter(name => name !== 'SHA256SUMS.txt').sort();
   if (JSON.stringify(files) !== JSON.stringify([...downloadNames].sort()))
-    throw Error('Phải có đúng 4 file tải: 2 gói ZIP kèm extension và 2 bộ cài rời (.exe, .dmg).');
+    throw Error('Phải có đúng 3 file tải: InkPort-Windows-x64.exe, InkPort-macOS-arm64.dmg và InkPort-extension.zip.');
   const lines = [];
   for (const name of files) {
     const path = join(directory, name), info = await stat(path);
