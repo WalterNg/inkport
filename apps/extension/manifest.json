@@ -12,6 +12,11 @@
   "host_permissions": [
     "http://127.0.0.1:1455/*"
   ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
   "background": {
     "service_worker": "background.js"
   },

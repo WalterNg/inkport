@@ -10,7 +10,7 @@ export const desktopFiles = [
 ];
 export const extensionFiles = [
   ...brandingFiles, 'assets/fonts/PatrickHand-Regular.ttf', ...[16, 32, 48, 128, 256].map(size => `assets/icons/icon-${size}.png`),
-  'manifest.json', 'background.js', 'content.js', 'detector.js', 'paragraphs.js', 'overlay.js', 'comic.js', 'region.js', 'frame.js',
+  'manifest.json', 'background.js', 'providers.js', 'content.js', 'detector.js', 'paragraphs.js', 'overlay.js', 'comic.js', 'region.js', 'frame.js',
   'highlight.css', 'panel.html', 'panel.js', 'options.html', 'options.js', 'options.css',
 ];
 export const applicationFiles = ['package.json', ...desktopFiles.map(file => `apps/desktop/${file}`), ...backendFiles.map(file => `packages/backend/${file}`)];
