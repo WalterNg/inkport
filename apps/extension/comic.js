@@ -6,9 +6,9 @@
   const SLICE_TARGET_HEIGHT = 1600;
   const SLICE_OVERLAP = 150;
   const ANALYSIS_WIDTH = 420;
-  const MIN_FONT_PX = 10;
-  const MAX_DIALOGUE_FONT_PX = 15.5;
-  const MAX_SHOUT_FONT_PX = 18;
+  const MIN_FONT_PX = 10.5;
+  const MAX_DIALOGUE_FONT_PX = 16.5;
+  const MAX_SHOUT_FONT_PX = 18.5;
   const HOVER_DELAY = 1400;
 
   let fontInjected = false;
@@ -20,6 +20,7 @@
     const style = document.createElement('style');
     style.dataset.inkport = 'comic-fonts';
     style.textContent = `
+      @font-face{font-family:'InkportHand';font-style:normal;font-weight:400 700;font-display:swap;src:url('${base}PatrickHand-Regular.ttf') format('truetype')}
       @font-face{font-family:'InkportComic';font-style:normal;font-weight:400;font-display:swap;src:url('${base}BeVietnamPro-Regular.ttf') format('truetype')}
       @font-face{font-family:'InkportComic';font-style:normal;font-weight:500;font-display:swap;src:url('${base}BeVietnamPro-Medium.ttf') format('truetype')}
       @font-face{font-family:'InkportComic';font-style:normal;font-weight:600 900;font-display:swap;src:url('${base}BeVietnamPro-SemiBold.ttf') format('truetype')}
@@ -695,7 +696,7 @@
   function fontStackFor(kind) {
     if (kind === 'narration') return "'InkportComic', 'Be Vietnam Pro', 'Georgia', serif";
     if (kind === 'shout') return "'InkportComic', 'Be Vietnam Pro', 'Arial Black', sans-serif";
-    return "'InkportComic', 'Be Vietnam Pro', 'Trebuchet MS', system-ui, sans-serif";
+    return "'InkportHand', 'Patrick Hand', 'Mali', 'InkportComic', 'Be Vietnam Pro', sans-serif";
   }
 
   function borderRadiusFor(shape, kind) {
@@ -703,6 +704,129 @@
     if (shape === 'jagged' || kind === 'shout') return '16%';
     if (shape === 'cloud' || kind === 'thought') return '44%';
     return '38%';
+  }
+
+  /**
+   * Paints a clean, contour-following mask onto `maskCanvas` for a single bubble (preserving
+   * the artist's black bubble outline and speech tail) and returns the inscribed "belly"
+   * textBox [y1, x1, y2, x2] (0..1000) so translated text sits centered in the widest part.
+   */
+  function paintCleanBubbleMask(maskCanvas, srcCanvas, bbox, bgColor, shape, kind) {
+    if (!maskCanvas || !srcCanvas) return { masked: false, textBox: bbox };
+    try {
+      const cw = srcCanvas.width, ch = srcCanvas.height;
+      const [y1, x1, y2, x2] = bbox;
+      const px1 = Math.max(0, Math.floor((x1 / 1000) * cw));
+      const py1 = Math.max(0, Math.floor((y1 / 1000) * ch));
+      const px2 = Math.min(cw, Math.ceil((x2 / 1000) * cw));
+      const py2 = Math.min(ch, Math.ceil((y2 / 1000) * ch));
+      const rw = px2 - px1, rh = py2 - py1;
+      if (rw < 12 || rh < 12) return { masked: false, textBox: bbox };
+
+      const mCtx = maskCanvas.getContext('2d');
+      const bgRgb = hexToRgb(bgColor);
+      const isLightBubble = luminance(bgRgb) >= 145;
+
+      if (!isLightBubble || shape === 'rect' || kind === 'narration') {
+        mCtx.save();
+        mCtx.fillStyle = bgColor;
+        const inset = Math.max(1, Math.round(Math.min(rw, rh) * 0.03));
+        mCtx.beginPath();
+        mCtx.roundRect?.(px1 + inset, py1 + inset, Math.max(2, rw - inset * 2), Math.max(2, rh - inset * 2), shape === 'rect' || kind === 'narration' ? 3 : 10);
+        if (!mCtx.roundRect) mCtx.rect(px1 + inset, py1 + inset, Math.max(2, rw - inset * 2), Math.max(2, rh - inset * 2));
+        mCtx.fill();
+        mCtx.restore();
+        return { masked: true, textBox: bbox };
+      }
+
+      const sCtx = srcCanvas.getContext('2d', { willReadFrequently: true });
+      const data = sCtx.getImageData(px1, py1, rw, rh).data;
+      const rowMin = new Int32Array(rh).fill(-1);
+      const rowMax = new Int32Array(rh).fill(-1);
+      let fullWidthRows = 0, validRows = 0, maxSpan = 0;
+
+      for (let y = 0; y < rh; y++) {
+        let lo = -1, hi = -1;
+        const rowOff = y * rw * 4;
+        for (let x = 0; x < rw; x++) {
+          const p = rowOff + x * 4;
+          const l = (data[p] * 77 + data[p + 1] * 150 + data[p + 2] * 29) >> 8;
+          if (l >= 210) {
+            if (lo === -1) lo = x;
+            hi = x;
+          }
+        }
+        if (lo !== -1 && hi - lo >= 6) {
+          rowMin[y] = lo;
+          rowMax[y] = hi;
+          validRows++;
+          const span = hi - lo + 1;
+          if (span > maxSpan) maxSpan = span;
+          if (span >= rw * 0.94) fullWidthRows++;
+        }
+      }
+
+      // If almost every row is pure white edge-to-edge (borderless webtoon gutter), use a soft feathered ellipse
+      if (validRows < rh * 0.35 || fullWidthRows >= validRows * 0.85) {
+        mCtx.save();
+        mCtx.fillStyle = bgColor;
+        mCtx.shadowColor = bgColor;
+        mCtx.shadowBlur = Math.max(4, Math.round(Math.min(rw, rh) * 0.06));
+        mCtx.beginPath();
+        mCtx.ellipse(px1 + rw / 2, py1 + rh / 2, Math.max(4, rw * 0.48), Math.max(4, rh * 0.48), 0, 0, Math.PI * 2);
+        mCtx.fill();
+        mCtx.restore();
+        return { masked: true, textBox: bbox };
+      }
+
+      // Paint exact eroded interior row spans so black hand-drawn outlines & tails stay razor-sharp!
+      const erodeX = Math.max(2, Math.round(rw * 0.025));
+      const erodeY = Math.max(2, Math.round(rh * 0.025));
+      mCtx.save();
+      mCtx.fillStyle = bgColor;
+      for (let y = erodeY; y < rh - erodeY; y++) {
+        if (rowMin[y] === -1) continue;
+        const xStart = rowMin[y] + erodeX;
+        const xEnd = rowMax[y] - erodeX;
+        if (xEnd > xStart) {
+          mCtx.fillRect(px1 + xStart, py1 + y, xEnd - xStart + 1, 1);
+        }
+      }
+      mCtx.restore();
+
+      // Compute the widest central "belly" box, trimming off narrow pointed speech tails
+      let bellyTop = -1, bellyBottom = -1;
+      const bellyLefts = [], bellyRights = [];
+      const minBellySpan = maxSpan * 0.54;
+      for (let y = erodeY; y < rh - erodeY; y++) {
+        if (rowMin[y] === -1) continue;
+        const span = rowMax[y] - rowMin[y] + 1;
+        if (span >= minBellySpan) {
+          if (bellyTop === -1) bellyTop = y;
+          bellyBottom = y;
+          bellyLefts.push(rowMin[y] + erodeX);
+          bellyRights.push(rowMax[y] - erodeX);
+        }
+      }
+
+      if (bellyTop !== -1 && bellyBottom - bellyTop >= rh * 0.42 && bellyLefts.length >= 4) {
+        bellyLefts.sort((a, b) => a - b);
+        bellyRights.sort((a, b) => a - b);
+        const safeL = bellyLefts[Math.floor(bellyLefts.length * 0.25)];
+        const safeR = bellyRights[Math.floor(bellyRights.length * 0.75)];
+        if (safeR - safeL >= rw * 0.42) {
+          const ty1 = Math.round(((py1 + bellyTop) / ch) * 1000);
+          const tx1 = Math.round(((px1 + safeL) / cw) * 1000);
+          const ty2 = Math.round(((py1 + bellyBottom) / ch) * 1000);
+          const tx2 = Math.round(((px1 + safeR) / cw) * 1000);
+          return { masked: true, textBox: [ty1, tx1, ty2, tx2] };
+        }
+      }
+
+      return { masked: true, textBox: bbox };
+    } catch {
+      return { masked: false, textBox: bbox };
+    }
   }
 
   function fitBubbleTypography(text, boxWidth, boxHeight, { kind = 'dialogue', shape = 'oval', bold = false, italic = false, measure } = {}) {
@@ -906,10 +1030,28 @@
     function schedule() { if (!closed && frame === null) frame = requestAnimationFrame(layout); }
 
     function applyBubbleBg(box, entry) {
+      if (entry.masked && !entry.fit?.expanded) {
+        box.style.backgroundColor = 'transparent';
+        return;
+      }
       const rgb = hexToRgb(entry.bgColor);
       // At default 94%+ opacity, render fully opaque so original comic ink never bleeds through.
       const effectiveAlpha = opacity >= 0.94 ? 1 : opacity;
       box.style.backgroundColor = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${effectiveAlpha})`;
+    }
+
+    function ensureMaskCanvas(image, page, srcCanvas) {
+      if (!srcCanvas) return null;
+      if (!page.maskCanvas) {
+        const mask = document.createElement('canvas');
+        mask.dataset.inkport = 'comic-mask';
+        mask.width = srcCanvas.width;
+        mask.height = srcCanvas.height;
+        mask.style.cssText = 'all:initial;position:absolute;z-index:2147483643;pointer-events:none;display:block;';
+        document.documentElement.append(mask);
+        page.maskCanvas = mask;
+      }
+      return page.maskCanvas;
     }
 
     function layout() {
@@ -924,13 +1066,26 @@
         const docLeft = valid ? rect.left + sx : 0;
         const docTop = valid ? rect.top + sy : 0;
 
+        if (page.maskCanvas) {
+          const showMask = visible && connected && valid;
+          page.maskCanvas.hidden = !showMask;
+          page.maskCanvas.style.setProperty('display', showMask ? 'block' : 'none', 'important');
+          if (showMask) {
+            page.maskCanvas.style.left = `${Math.round(docLeft)}px`;
+            page.maskCanvas.style.top = `${Math.round(docTop)}px`;
+            page.maskCanvas.style.width = `${Math.round(rect.width)}px`;
+            page.maskCanvas.style.height = `${Math.round(rect.height)}px`;
+            page.maskCanvas.style.opacity = String(opacity >= 0.94 ? 1 : opacity);
+          }
+        }
+
         for (const entry of page.bubbles) {
           const show = visible && connected && valid;
           entry.box.hidden = !show;
           entry.box.style.setProperty('display', show ? 'flex' : 'none', 'important');
           if (!show) continue;
 
-          const [y1, x1, y2, x2] = entry.data.bbox;
+          const [y1, x1, y2, x2] = entry.textBox || entry.data.bbox;
           const rawW = Math.max(24, ((x2 - x1) / 1000) * rect.width);
           const rawH = Math.max(18, ((y2 - y1) / 1000) * rect.height);
           const centerX = docLeft + ((x1 + x2) / 2000) * rect.width;
@@ -968,12 +1123,16 @@
       }
     }
 
-    function createBubbleEntry(image, bubble, sampledCanvas) {
+    function createBubbleEntry(image, page, bubble, sampledCanvas) {
       const style = bubble.style || {};
       const bgColor = sampledCanvas
         ? sampleBubbleBgColor(sampledCanvas, bubble.bbox, style.bgColor || '#ffffff')
         : (style.bgColor || '#ffffff');
       const textColor = ensureReadableTextColor(style.textColor || '#111111', bgColor);
+      const maskCanvas = ensureMaskCanvas(image, page, sampledCanvas);
+      const { masked, textBox } = maskCanvas
+        ? paintCleanBubbleMask(maskCanvas, sampledCanvas, bubble.bbox, bgColor, bubble.shape, bubble.kind)
+        : { masked: false, textBox: bubble.bbox };
 
       const box = document.createElement('div');
       box.dataset.inkport = 'comic-bubble';
@@ -989,10 +1148,10 @@
           ? 'text-shadow:-1px -1px 0 #111,1px -1px 0 #111,-1px 1px 0 #111,1px 1px 0 #111;'
           : 'text-shadow:-1px -1px 0 #fff,1px -1px 0 #fff,-1px 1px 0 #fff,1px 1px 0 #fff;')
         : '';
-      textEl.style.cssText = `display:block;width:100%;font-family:${fontStackFor(bubble.kind)};font-weight:${style.bold || bubble.kind === 'shout' ? 800 : 500};font-style:${style.italic || bubble.kind === 'thought' ? 'italic' : 'normal'};text-transform:${bubble.kind === 'shout' ? 'uppercase' : 'none'};text-align:${align};color:${textColor};white-space:pre-wrap;overflow-wrap:break-word;word-break:normal;text-wrap:balance;${strokeCss}`;
+      textEl.style.cssText = `display:block;width:100%;font-family:${fontStackFor(bubble.kind)};font-weight:${style.bold || bubble.kind === 'shout' ? 800 : 400};font-style:${style.italic || bubble.kind === 'thought' ? 'italic' : 'normal'};text-transform:${bubble.kind === 'shout' ? 'uppercase' : 'none'};text-align:${align};color:${textColor};white-space:pre-wrap;overflow-wrap:break-word;word-break:normal;text-wrap:balance;${strokeCss}`;
       box.append(textEl);
       document.documentElement.append(box);
-      return { image, data: bubble, box, textEl, bgColor, textColor, sizeKey: null, fit: null };
+      return { image, data: bubble, box, textEl, bgColor, textColor, masked, textBox, sizeKey: null, fit: null };
     }
 
     function addPageBubble(image, bubble, sampledCanvas = null) {
@@ -1000,11 +1159,11 @@
       let page = pages.get(image);
       if (!page) {
         observer.observe(image);
-        page = { bubbles: [] };
+        page = { bubbles: [], maskCanvas: null };
         pages.set(image, page);
       }
       if (page.bubbles.some(existing => bboxIoU(existing.data.bbox, bubble.bbox) > 0.45)) return;
-      page.bubbles.push(createBubbleEntry(image, bubble, sampledCanvas));
+      page.bubbles.push(createBubbleEntry(image, page, bubble, sampledCanvas));
       schedule();
     }
 
@@ -1013,12 +1172,14 @@
       const existing = pages.get(image);
       if (existing) {
         for (const item of existing.bubbles) item.box.remove();
+        existing.maskCanvas?.remove();
       } else {
         observer.observe(image);
       }
 
-      const entries = bubbles.map(bubble => createBubbleEntry(image, bubble, sampledCanvas));
-      pages.set(image, { bubbles: entries });
+      const page = { bubbles: [], maskCanvas: null };
+      for (const bubble of bubbles) page.bubbles.push(createBubbleEntry(image, page, bubble, sampledCanvas));
+      pages.set(image, page);
       schedule();
     }
 
@@ -1042,7 +1203,10 @@
       },
       clear() {
         endComparison();
-        for (const page of pages.values()) for (const item of page.bubbles) item.box.remove();
+        for (const page of pages.values()) {
+          for (const item of page.bubbles) item.box.remove();
+          page.maskCanvas?.remove();
+        }
         pages.clear();
       },
       close() {
@@ -1061,7 +1225,10 @@
         document.removeEventListener('visibilitychange', endComparison);
         window.removeEventListener('blur', endComparison);
         measurer.remove();
-        for (const page of pages.values()) for (const item of page.bubbles) item.box.remove();
+        for (const page of pages.values()) {
+          for (const item of page.bubbles) item.box.remove();
+          page.maskCanvas?.remove();
+        }
         pages.clear();
       }
     };

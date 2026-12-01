@@ -9,7 +9,7 @@ export const desktopFiles = [
   'assets/icon-macos.png', 'assets/icon-windows.ico', 'assets/trayTemplate.png', 'assets/trayTemplate@2x.png', 'assets/tray-windows.png',
 ];
 export const extensionFiles = [
-  ...brandingFiles, ...[16, 32, 48, 128, 256].map(size => `assets/icons/icon-${size}.png`),
+  ...brandingFiles, 'assets/fonts/PatrickHand-Regular.ttf', ...[16, 32, 48, 128, 256].map(size => `assets/icons/icon-${size}.png`),
   'manifest.json', 'background.js', 'content.js', 'detector.js', 'paragraphs.js', 'overlay.js', 'comic.js', 'region.js', 'frame.js',
   'highlight.css', 'panel.html', 'panel.js', 'options.html', 'options.js', 'options.css',
 ];

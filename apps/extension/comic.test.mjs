@@ -62,7 +62,7 @@ test('fitBubbleTypography shrinks font size to fit bubble and expands gently onl
 
   const shortFit = Comic.fitBubbleTypography('Đi thôi!', 140, 100, { kind: 'dialogue', shape: 'oval' });
   assert.equal(shortFit.expanded, false);
-  assert.ok(shortFit.fontSize >= 12 && shortFit.fontSize <= 15.5);
+  assert.ok(shortFit.fontSize >= 12 && shortFit.fontSize <= 16.5);
   assert.equal(shortFit.width, 140);
   assert.equal(shortFit.height, 100);
 
@@ -72,14 +72,14 @@ test('fitBubbleTypography shrinks font size to fit bubble and expands gently onl
   );
   assert.equal(mediumFit.expanded, false);
   assert.ok(mediumFit.fontSize < shortFit.fontSize);
-  assert.ok(mediumFit.fontSize >= 10);
+  assert.ok(mediumFit.fontSize >= 10.5);
 
   const overflowFit = Comic.fitBubbleTypography(
     'Đây là một đoạn thoại cực kỳ dài vượt quá sức chứa của một bong bóng thoại nhỏ xíu trong truyện tranh nên cần nới nhẹ hộp thoại để người đọc vẫn đọc rõ ràng.',
     90, 70, { kind: 'dialogue', shape: 'oval' }
   );
   assert.equal(overflowFit.expanded, true);
-  assert.equal(overflowFit.fontSize, 10);
+  assert.equal(overflowFit.fontSize, 10.5);
   assert.ok(overflowFit.width > 90);
   assert.ok(overflowFit.height > 70);
 });

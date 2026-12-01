@@ -31,7 +31,8 @@
         "panel.html",
         "assets/fonts/BeVietnamPro-Regular.ttf",
         "assets/fonts/BeVietnamPro-Medium.ttf",
-        "assets/fonts/BeVietnamPro-SemiBold.ttf"
+        "assets/fonts/BeVietnamPro-SemiBold.ttf",
+        "assets/fonts/PatrickHand-Regular.ttf"
       ],
       "matches": [
         "http://*/*",
