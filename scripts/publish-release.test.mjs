@@ -241,7 +241,7 @@ test('Upload lỗi hoặc server thiếu file thì không công bố', async t =
 test('Thiếu build, tag nhánh hoặc lỗi API không dẫn tới tạo Release', async t => {
   const missing = await fixture(t);
   await rm(join(missing.directory, downloadNames[0]));
-  await assert.rejects(missing.publish(), /đúng 2 gói ZIP/);
+  await assert.rejects(missing.publish(), /đúng 4 file tải/);
   assert.equal(missing.calls.length, 0);
   const branch = await fixture(t);
   await assert.rejects(branch.publish({ tag: 'main' }), /Tag phải/);

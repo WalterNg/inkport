@@ -1,5 +1,5 @@
-importScripts('paragraphs.js');
-const BACKEND = 'http://127.0.0.1:1455';
+importScripts('paragraphs.js', 'providers.js');
+const BACKEND = InkportProviders.LOCAL_BACKEND;
 const storageReady = chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
 const optionsURL = chrome.runtime.getURL('options.html');
 const panelURL = chrome.runtime.getURL('panel.html');
@@ -16,7 +16,10 @@ function registerContextMenus() {
   });
   return menuQueue;
 }
-chrome.runtime.onInstalled.addListener(registerContextMenus);
+chrome.runtime.onInstalled.addListener(details => {
+  registerContextMenus();
+  if (details?.reason === 'install') chrome.runtime.openOptionsPage?.().catch?.(() => {});
+});
 chrome.runtime.onStartup.addListener(registerContextMenus);
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   const record = pages.get(tab?.id);
@@ -64,10 +67,62 @@ function savePrompt(name, prompt) {
   });
   saveQueue = job; return job;
 }
+let providerQueue = Promise.resolve();
+async function readProviderConfig() {
+  await storageReady;
+  const { providerConfig } = await chrome.storage.local.get('providerConfig');
+  return InkportProviders.normalizeConfig(providerConfig);
+}
+function saveProviderConfig(patch) {
+  const job = providerQueue.catch(() => {}).then(async () => {
+    const current = await readProviderConfig();
+    const next = InkportProviders.validateByokSave(patch, current);
+    await chrome.storage.local.set({ providerConfig: next });
+    return InkportProviders.sanitizePublicConfig(next);
+  });
+  providerQueue = job;
+  return job;
+}
+async function activeProvider() {
+  const config = await readProviderConfig();
+  if (config.active === 'byok') return InkportProviders.createByokProvider(config.byok);
+  return InkportProviders.createLocalBridgeProvider({ call });
+}
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  if (sender?.id !== chrome.runtime.id || sender.url !== optionsURL || !['pair', 'pairingStatus', 'forgetPairing'].includes(message?.type)) return;
+  if (sender?.id !== chrome.runtime.id || sender.url !== optionsURL ||
+      !['pair', 'pairingStatus', 'forgetPairing', 'localPing', 'providerGet', 'providerSave', 'providerClearKey'].includes(message?.type)) return;
   (async () => {
     await storageReady;
+    if (message.type === 'localPing') {
+      try {
+        await fetch(BACKEND + '/extension/status', {
+          method: 'GET',
+          redirect: 'error',
+          signal: AbortSignal.timeout(1500),
+          headers: { 'X-Inkport-Extension-Id': chrome.runtime.id },
+        });
+        return { running: true };
+      } catch {
+        return { running: false };
+      }
+    }
+    if (message.type === 'providerGet') {
+      const config = await readProviderConfig();
+      const provider = config.active === 'byok'
+        ? InkportProviders.createByokProvider(config.byok)
+        : InkportProviders.createLocalBridgeProvider({ call });
+      let status = null;
+      if (config.active === 'byok') status = await provider.status();
+      return { ok: true, config: InkportProviders.sanitizePublicConfig(config), status };
+    }
+    if (message.type === 'providerSave') {
+      const config = await saveProviderConfig(message.config);
+      return { ok: true, config };
+    }
+    if (message.type === 'providerClearKey') {
+      const config = await saveProviderConfig({ byok: { clearKey: true }, ...(message.fallbackLocal ? { active: 'local-bridge' } : {}) });
+      return { ok: true, config };
+    }
     if (message.type === 'forgetPairing') {
       pairingGeneration++; pairingAbort.abort(); pairingAbort = new AbortController();
       for (const record of pages.values()) record.controller?.abort();
@@ -217,8 +272,9 @@ async function translateComic(record, message) {
           tempSkip.add(pageIndex);
           return;
         }
-        if (!captured.ok && captured.corsBlocked && captured.imageUrl) {
-          const fetched = await (await call('/extension/fetch-image', { url: captured.imageUrl, referer: captured.referer }, own.signal)).json();
+        const provider = await activeProvider();
+        if (!captured.ok && captured.corsBlocked && captured.imageUrl && provider.id === 'local-bridge') {
+          const fetched = await provider.fetchImage({ url: captured.imageUrl, referer: captured.referer }, own.signal);
           own.signal.throwIfAborted();
           captured = await requestComicPage(record, { type: 'comicSliceDataUrl', requestId: message.requestId, pageIndex, dataUrl: fetched.dataUrl }, 'comicSliced', own.signal, 25000);
         } else if (!captured.ok && captured.corsBlocked && captured.rect && chrome.tabs?.captureVisibleTab) {
@@ -255,7 +311,7 @@ async function translateComic(record, message) {
           let bubbles = [];
           for (let attempt = 0; attempt < 2; attempt++) {
             try {
-              const response = await call('/extension/translate', payload, own.signal);
+              const response = await provider.translate(payload, own.signal);
               own.signal.throwIfAborted();
               ({ bubbles } = await readComicSliceStream(response, own.signal, bubble => {
                 if (own.signal.aborted) return;
@@ -393,7 +449,8 @@ async function translate(record, message) {
         send({type: 'paragraph', paragraph: mapped, count: session.count, total: session.paragraphs.length});
       });
     } else { record.session = null; post(record.page, {type: 'overlayClear'}); }
-    const response = await call('/extension/translate', input, own.signal);
+    const provider = await activeProvider();
+    const response = await provider.translate(input, own.signal);
     own.signal.throwIfAborted();
     const reader = response.body.getReader(), decoder = new TextDecoder(); let buffer = '', completed = false;
     const stopReader = () => { reader.cancel().catch(() => {}); };
@@ -496,7 +553,11 @@ chrome.runtime.onConnect.addListener(port => {
       if (type === 'regionGet') { if (record.region) post(port, record.region); else post(record.page, { type: 'regionCommand', command: 'detect' }); return; }
       if (type === 'promptsGet') { post(port, { type: 'prompts', requestId, prompts: await promptCollection() }); return; }
       if (type === 'promptSave') { await savePrompt(message.name, message.prompt); post(port, { type: 'saved', requestId }); return; }
-      if (type === 'status' || type === 'models') { post(port, { type, requestId, ...await (await call('/extension/' + type)).json() }); return; }
+      if (type === 'status' || type === 'models') {
+        const provider = await activeProvider();
+        post(port, { type, requestId, ...await provider[type]() });
+        return;
+      }
       if (type === 'translate') {
         if (message.input?.mode === 'comic') await translateComic(record, message);
         else await translate(record, message);
