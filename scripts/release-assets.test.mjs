@@ -72,16 +72,17 @@ test('Hai ZIP chứa đúng bộ cài, extension đã giải nén và hướng d
     const content = Buffer.from(`installer-${target}-${arch}`);
     await writeFile(join(root, 'dist/releases', `InkPort-0.2.0-${target}-${arch}-unsigned.${suffix}`), content);
     const names = await prepareDownloads(root, target, arch);
-    assert.equal(names.length, 1);
+    assert.equal(names.length, 2);
     const files = await readZip(join(root, 'dist/downloads', names[0]));
     assert.deepEqual([...files.keys()].sort(), [installer, 'HUONG-DAN.txt', ...extensionFiles.map(file => `chrome-extension/${file}`)].sort());
     assert.deepEqual(files.get(installer), content);
+    assert.deepEqual(await readFile(join(root, 'dist/downloads', names[1])), content);
     assert.match(files.get('HUONG-DAN.txt').toString(), /Load unpacked, chọn thư mục chrome-extension/);
     assert.match(files.get('HUONG-DAN.txt').toString(), /Chrome 124 trở lên/);
     for (const file of extensionFiles) assert.deepEqual(files.get(`chrome-extension/${file}`), await readFile(join(root, 'apps/extension', file)));
     for (const name of names) await copyFile(join(root, 'dist/downloads', name), join(merged, name));
   }
-  assert.deepEqual((await readdir(merged)).sort(), ['InkPort-Windows-x64.zip', 'InkPort-macOS-arm64.zip'].sort());
+  assert.deepEqual((await readdir(merged)).sort(), [...downloadNames].sort());
   await verifyDownloads(merged);
   const sums = await readFile(join(merged, 'SHA256SUMS.txt'), 'utf8');
   for (const name of downloadNames) {
@@ -194,14 +195,14 @@ test('ZIP thiếu file, có file lạ, trùng file hoặc sai byte không vượ
   }
 });
 
-test('Chặn phát hành thiếu ZIP, có file rời cũ hoặc ZIP rỗng', async t => {
+test('Chặn phát hành thiếu file, có file rời cũ hoặc file rỗng', async t => {
   const root = await fixture(t), output = join(root, 'dist/downloads');
   await mkdir(output);
   await writeFile(join(output, downloadNames[1]), 'fixture');
-  await assert.rejects(verifyDownloads(output), /đúng 2 gói ZIP/);
-  await writeFile(join(output, downloadNames[0]), 'fixture');
+  await assert.rejects(verifyDownloads(output), /đúng 4 file tải/);
+  for (const name of downloadNames) await writeFile(join(output, name), 'fixture');
   await writeFile(join(output, 'InkPort-extension.zip'), 'legacy');
-  await assert.rejects(verifyDownloads(output), /đúng 2 gói ZIP/);
+  await assert.rejects(verifyDownloads(output), /đúng 4 file tải/);
   await rm(join(output, 'InkPort-extension.zip'));
   await writeFile(join(output, downloadNames[0]), '');
   await assert.rejects(verifyDownloads(output), /rỗng/);

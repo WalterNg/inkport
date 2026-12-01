@@ -48,7 +48,14 @@ for (const method of ['connect','pair','logout','unpair','retry','resetSession',
     const button = byId(method); pending.add(method); button.disabled = true; if (!['minimize','hide'].includes(method)) byId('notice').textContent = '';
     try {
       const result = await window.inkport[method]();
-      if (method === 'pair') { pairingRevision = statusRevision + 1; pairingExpiresAt = result.expiresAt; byId('code').textContent = result.code; byId('notice').textContent = 'Mã có hiệu lực đến ' + new Date(result.expiresAt).toLocaleTimeString('vi-VN') + '.'; }
+      if (method === 'pair') {
+        pairingRevision = statusRevision + 1; pairingExpiresAt = result.expiresAt; byId('code').textContent = result.code;
+        const expiresText = new Date(result.expiresAt).toLocaleTimeString('vi-VN');
+        byId('notice').textContent = 'Mã có hiệu lực đến ' + expiresText + '.';
+        navigator.clipboard?.writeText?.(result.code).then(() => {
+          byId('notice').textContent = 'Đã sao chép! Mã có hiệu lực đến ' + expiresText + '.';
+        }).catch(() => {});
+      }
       if (method === 'unpair' || method === 'logout') byId('code').textContent = '';
       if (result?.message) byId('notice').textContent = result.message;
       await refreshStatus();

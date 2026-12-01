@@ -1,5 +1,18 @@
 const byId = id => document.getElementById(id);
-let currentConfig = null;
+const DOWNLOADS = {
+  win: {
+    label: 'Tải cho Windows (.exe)',
+    altLabel: 'Bản Windows (.exe)',
+    url: 'https://github.com/WalterNg/inkport/releases/latest/download/InkPort-Windows-x64.exe',
+  },
+  mac: {
+    label: 'Tải cho macOS (.dmg)',
+    altLabel: 'Bản macOS (.dmg)',
+    url: 'https://github.com/WalterNg/inkport/releases/latest/download/InkPort-macOS-arm64.dmg',
+  },
+};
+
+let pollTimer = null;
 
 async function send(type, extra = {}) {
   const result = await chrome.runtime.sendMessage({ type, ...extra });
@@ -7,128 +20,89 @@ async function send(type, extra = {}) {
   return result;
 }
 
-function showProviderSection(active) {
-  for (const radio of document.querySelectorAll('input[name="provider"]')) {
-    radio.checked = radio.value === active;
-  }
-  byId('section-byok').hidden = active !== 'byok';
-  byId('section-local').hidden = active !== 'local-bridge';
+function setStepDone(num, done) {
+  const card = byId(`step-${num}`);
+  const badge = byId(`step-${num}-badge`);
+  card.classList.toggle('is-done', done);
+  badge.textContent = done ? '✓' : String(num);
 }
 
-function renderProviderConfig(config) {
-  currentConfig = config;
-  showProviderSection(config.active);
-  byId('byok-preset').value = config.byok.preset;
-  byId('byok-base-url').value = config.byok.baseUrl || '';
-  byId('byok-model').value = config.byok.model || '';
-  byId('byok-api-key').value = '';
-  byId('byok-key-state').textContent = config.byok.apiKeySet ? '(Đã lưu key)' : '(Chưa có key)';
-  byId('byok-status').textContent = config.active === 'byok'
-    ? (config.byok.apiKeySet ? `Đang dùng BYOK · ${config.presets?.[config.byok.preset]?.label || config.byok.preset}` : 'Chưa có API key.')
-    : 'Chưa kích hoạt chế độ BYOK.';
+function setupDownloadButtons() {
+  const platform = (navigator.userAgentData?.platform || navigator.platform || navigator.userAgent || '').toLowerCase();
+  const isMac = platform.includes('mac');
+  const primary = isMac ? DOWNLOADS.mac : DOWNLOADS.win;
+  const secondary = isMac ? DOWNLOADS.win : DOWNLOADS.mac;
+  byId('dl-primary').href = primary.url;
+  byId('dl-primary').textContent = primary.label;
+  byId('dl-secondary').href = secondary.url;
+  byId('dl-secondary').textContent = secondary.altLabel;
 }
 
-async function requestHostPermission(baseUrl) {
-  if (!chrome.permissions?.request) return true;
-  try {
-    const origin = new URL(baseUrl).origin + '/*';
-    return await chrome.permissions.request({ origins: [origin] });
-  } catch {
-    return true;
+function renderStatus({ running, paired, accountReady, message }) {
+  setStepDone(1, running || paired);
+  byId('app-detect').textContent = (running || paired)
+    ? 'Đã phát hiện ứng dụng InkPort đang chạy trên máy.'
+    : 'Chưa thấy ứng dụng InkPort đang chạy. Hãy tải, cài và mở ứng dụng.';
+  byId('app-detect').className = 'step-status ' + ((running || paired) ? 'ok' : '');
+
+  setStepDone(2, paired && accountReady);
+  byId('account-status').textContent = paired
+    ? (accountReady ? 'Tài khoản ChatGPT đã sẵn sàng.' : 'Hãy mở InkPort để đăng nhập hoặc kiểm tra phiên ChatGPT.')
+    : (running ? 'Ứng dụng đã mở — hãy đăng nhập ChatGPT trong cửa sổ InkPort.' : '');
+  byId('account-status').className = 'step-status ' + (paired && accountReady ? 'ok' : (paired ? 'warn' : ''));
+
+  setStepDone(3, paired);
+  byId('status').textContent = message;
+  byId('status').className = 'step-status ' + (paired && accountReady ? 'ok' : (paired ? 'warn' : ''));
+
+  byId('ready-banner').hidden = !(paired && accountReady);
+
+  if (paired && accountReady && pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
   }
 }
 
 async function status() {
   try {
     const result = await send('pairingStatus');
-    byId('status').textContent = !result.paired
-      ? 'Chưa ghép ứng dụng Inkport.'
-      : result.status.enabled && !result.status.expired
-        ? 'Đã ghép · ChatGPT sẵn sàng.'
-        : 'Đã ghép · Mở Inkport để kiểm tra đăng nhập.';
-  } catch (error) {
-    byId('status').textContent = error.message;
-  }
-}
-
-async function loadProvider() {
-  try {
-    const result = await send('providerGet');
-    renderProviderConfig(result.config);
-  } catch (error) {
-    byId('notice').textContent = error.message;
-  }
-}
-
-for (const radio of document.querySelectorAll('input[name="provider"]')) {
-  radio.addEventListener('change', () => showProviderSection(radio.value));
-}
-
-byId('byok-preset').addEventListener('change', () => {
-  const preset = currentConfig?.presets?.[byId('byok-preset').value];
-  if (!preset) return;
-  if (preset.baseUrl) byId('byok-base-url').value = preset.baseUrl;
-  if (preset.defaultModel) byId('byok-model').value = preset.defaultModel;
-});
-
-byId('byok-save').onclick = async () => {
-  byId('byok-save').disabled = true;
-  try {
-    const baseUrl = byId('byok-base-url').value.trim();
-    const granted = await requestHostPermission(baseUrl);
-    if (!granted) throw Error('Bạn cần cấp quyền truy cập tên miền API để extension gửi yêu cầu dịch.');
-    const result = await send('providerSave', {
-      config: {
-        active: 'byok',
-        byok: {
-          preset: byId('byok-preset').value,
-          baseUrl,
-          model: byId('byok-model').value.trim(),
-          apiKey: byId('byok-api-key').value.trim(),
-        },
-      },
+    if (result.paired) {
+      const accountReady = Boolean(result.status?.enabled && !result.status?.expired);
+      renderStatus({
+        running: true,
+        paired: true,
+        accountReady,
+        message: accountReady ? 'Đã ghép · ChatGPT sẵn sàng.' : 'Đã ghép · Mở InkPort để kiểm tra đăng nhập.',
+      });
+      return;
+    }
+    const ping = await send('localPing').catch(() => ({ running: false }));
+    renderStatus({
+      running: Boolean(ping.running),
+      paired: false,
+      accountReady: false,
+      message: ping.running ? 'Đã thấy InkPort — dán mã ghép để hoàn tất.' : 'Chưa ghép ứng dụng InkPort.',
     });
-    renderProviderConfig(result.config);
-    byId('notice').textContent = 'Đã lưu và chuyển sang chế độ BYOK. Mở trang truyện HTTP(S) và bấm biểu tượng InkPort để dịch.';
   } catch (error) {
-    byId('notice').textContent = error.message;
-  } finally {
-    byId('byok-save').disabled = false;
+    const ping = await send('localPing').catch(() => ({ running: false }));
+    renderStatus({
+      running: Boolean(ping.running),
+      paired: false,
+      accountReady: false,
+      message: error.message,
+    });
   }
-};
-
-byId('byok-clear').onclick = async () => {
-  try {
-    const result = await send('providerClearKey', { fallbackLocal: true });
-    renderProviderConfig(result.config);
-    byId('notice').textContent = 'Đã xóa API key và chuyển về Local Bridge.';
-  } catch (error) {
-    byId('notice').textContent = error.message;
-  }
-};
-
-byId('local-activate').onclick = async () => {
-  try {
-    const result = await send('providerSave', { config: { active: 'local-bridge' } });
-    renderProviderConfig(result.config);
-    byId('notice').textContent = 'Đã chuyển nguồn dịch sang Local Bridge (ChatGPT trên máy).';
-    await status();
-  } catch (error) {
-    byId('notice').textContent = error.message;
-  }
-};
+}
 
 byId('pair').onclick = async () => {
   byId('pair').disabled = true;
   try {
     await send('pair', { code: byId('code').value });
     byId('code').value = '';
-    const saved = await send('providerSave', { config: { active: 'local-bridge' } });
-    renderProviderConfig(saved.config);
-    byId('notice').textContent = 'Đã ghép và kích hoạt Local Bridge. Mở trang chương HTTP(S), bấm biểu tượng Inkport.';
+    byId('notice').textContent = 'Đã ghép thành công! Mở trang truyện HTTP(S) và bấm biểu tượng InkPort.';
     await status();
   } catch (error) {
-    byId('notice').textContent = error.message + ' Hãy mở Inkport và tạo mã mới.';
+    byId('notice').textContent = error.message + ' Hãy mở InkPort và tạo mã mới.';
   } finally {
     byId('pair').disabled = false;
   }
@@ -139,6 +113,7 @@ byId('forget').onclick = async () => {
     await send('forgetPairing');
     byId('code').value = '';
     byId('notice').textContent = 'Đã quên khóa trên trình duyệt. Prompt đã lưu được giữ lại.';
+    if (!pollTimer) pollTimer = setInterval(status, 2500);
     await status();
   } catch (error) {
     byId('notice').textContent = error.message;
@@ -146,5 +121,6 @@ byId('forget').onclick = async () => {
 };
 
 byId('refresh').onclick = status;
-loadProvider();
+setupDownloadButtons();
 status();
+pollTimer = setInterval(status, 2500);

@@ -9,78 +9,61 @@
 </head>
 <body>
   <header class="options-brand">
-    <img src="assets/icons/icon-128.png" alt="" width="56" height="56">
+    <img src="assets/icons/icon-128.png" alt="" width="52" height="52">
     <span class="brand-wordmark" aria-label="InkPort">InkPort<span class="brand-seal" aria-hidden="true">墨</span></span>
   </header>
 
-  <h1>Nguồn dịch</h1>
-  <p class="subtitle">Chọn cách kết nối AI cho InkPort. Bạn có thể chạy độc lập bằng API key riêng (BYOK) hoặc dùng Local Bridge để kết nối tài khoản ChatGPT trên máy.</p>
+  <h1>Bắt đầu với InkPort</h1>
+  <p class="subtitle">Hoàn tất 3 bước ngắn để dịch truyện chữ và truyện tranh bằng tài khoản ChatGPT của bạn ngay trên trình duyệt.</p>
 
-  <fieldset class="provider-switch" aria-label="Chọn nguồn dịch">
-    <label class="provider-option">
-      <input type="radio" name="provider" value="byok">
-      <span>
-        <strong>API Key riêng (BYOK)</strong>
-        <small>Chạy độc lập trong Chrome, không cần mở app Desktop. Hỗ trợ Gemini, DeepSeek, OpenAI hoặc endpoint tương thích.</small>
-      </span>
-    </label>
-    <label class="provider-option">
-      <input type="radio" name="provider" value="local-bridge" checked>
-      <span>
-        <strong>Local Bridge · ChatGPT (Desktop / Test local)</strong>
-        <small>Kết nối tới ứng dụng InkPort chạy trên máy (<code>127.0.0.1:1455</code>) để dùng phiên ChatGPT của bạn.</small>
-      </span>
-    </label>
-  </fieldset>
+  <div id="ready-banner" class="ready-banner" hidden>
+    <strong>InkPort đã sẵn sàng!</strong>
+    <span>Ghim biểu tượng InkPort lên thanh công cụ Chrome, mở một trang truyện rồi bấm biểu tượng để bắt đầu dịch.</span>
+  </div>
 
-  <section id="section-byok" class="card" hidden>
-    <h2>Cấu hình API Key (BYOK)</h2>
-    <div class="field">
-      <label for="byok-preset">Nhà cung cấp</label>
-      <select id="byok-preset">
-        <option value="gemini">Google Gemini (OpenAI-compatible)</option>
-        <option value="deepseek">DeepSeek</option>
-        <option value="openai">OpenAI</option>
-        <option value="custom">Tùy chỉnh (OpenAI-compatible)</option>
-      </select>
-    </div>
-    <div class="field">
-      <label for="byok-base-url">Base URL</label>
-      <input id="byok-base-url" type="url" placeholder="https://generativelanguage.googleapis.com/v1beta/openai" autocomplete="off" spellcheck="false">
-    </div>
-    <div class="field">
-      <label for="byok-model">Model mặc định</label>
-      <input id="byok-model" type="text" placeholder="gemini-2.5-flash" autocomplete="off" spellcheck="false">
-    </div>
-    <div class="field">
-      <label for="byok-api-key">API Key <span id="byok-key-state" class="badge"></span></label>
-      <input id="byok-api-key" type="password" placeholder="Nhập API key mới (để trống nếu giữ key hiện tại)" autocomplete="off" spellcheck="false">
-    </div>
-    <div class="actions">
-      <button id="byok-save" type="button">Lưu &amp; kích hoạt BYOK</button>
-      <button id="byok-clear" type="button" class="secondary">Xóa API key</button>
-    </div>
-    <p id="byok-status" role="status"></p>
-  </section>
+  <ol class="steps">
+    <li id="step-1" class="step-card">
+      <span id="step-1-badge" class="step-badge" aria-hidden="true">1</span>
+      <div class="step-body">
+        <h2>Tải và mở ứng dụng InkPort</h2>
+        <p class="step-desc">Ứng dụng chạy nhẹ ở khay hệ thống / thanh menu để kết nối an toàn với tài khoản ChatGPT của bạn.</p>
+        <div class="download-row">
+          <a id="dl-primary" class="btn-primary" href="https://github.com/WalterNg/inkport/releases/latest/download/InkPort-Windows-x64.exe" target="_blank" rel="noopener noreferrer">Tải cho Windows (.exe)</a>
+          <a id="dl-secondary" class="link-secondary" href="https://github.com/WalterNg/inkport/releases/latest/download/InkPort-macOS-arm64.dmg" target="_blank" rel="noopener noreferrer">Bản macOS (.dmg)</a>
+        </div>
+        <p id="app-detect" class="step-status" role="status">Đang kiểm tra ứng dụng InkPort trên máy…</p>
+      </div>
+    </li>
 
-  <section id="section-local" class="card">
-    <h2>Ghép ứng dụng InkPort (Local Bridge)</h2>
-    <p>Cài và mở ứng dụng <strong>InkPort</strong> trên Windows hoặc macOS. Trong cửa sổ InkPort, đăng nhập ChatGPT bằng trình duyệt rồi bấm <strong>Tạo mã ghép</strong>. Dán mã dùng một lần vào đây.</p>
-    <div class="field-inline">
-      <label for="code">Mã ghép</label>
-      <input id="code" autocomplete="off" spellcheck="false">
-      <button id="pair" type="button">Ghép nối</button>
-    </div>
-    <p id="status" role="status"></p>
-    <div class="actions">
-      <button id="local-activate" type="button">Dùng Local Bridge</button>
-      <button id="refresh" type="button" class="secondary">Kiểm tra trạng thái</button>
-      <button id="forget" type="button" class="secondary">Quên khóa trên trình duyệt này</button>
-    </div>
-    <p class="hint">Để khóa mất hiệu lực trên máy, bấm <strong>Hủy ghép</strong> trong ứng dụng InkPort. Prompt đã lưu vẫn được giữ khi quên khóa.</p>
-  </section>
+    <li id="step-2" class="step-card">
+      <span id="step-2-badge" class="step-badge" aria-hidden="true">2</span>
+      <div class="step-body">
+        <h2>Đăng nhập ChatGPT trong ứng dụng InkPort</h2>
+        <p class="step-desc">Mở ứng dụng <strong>InkPort</strong> vừa cài rồi bấm <strong>Đăng nhập ChatGPT</strong> bằng trình duyệt.</p>
+        <p id="account-status" class="step-status" role="status"></p>
+      </div>
+    </li>
+
+    <li id="step-3" class="step-card">
+      <span id="step-3-badge" class="step-badge" aria-hidden="true">3</span>
+      <div class="step-body">
+        <h2>Ghép extension với ứng dụng InkPort</h2>
+        <p class="step-desc">Trong cửa sổ InkPort, bấm <strong>Ghép extension → Tạo mã ghép</strong> (mã sẽ tự sao chép), rồi dán vào đây.</p>
+        <div class="field-inline">
+          <input id="code" aria-label="Mã ghép" placeholder="Dán mã ghép dùng một lần vào đây" autocomplete="off" spellcheck="false">
+          <button id="pair" type="button">Ghép nối</button>
+        </div>
+        <p id="status" class="step-status" role="status"></p>
+        <div class="actions">
+          <button id="refresh" type="button" class="secondary">Kiểm tra lại</button>
+          <button id="forget" type="button" class="secondary">Quên khóa trên trình duyệt này</button>
+        </div>
+      </div>
+    </li>
+  </ol>
 
   <p id="notice" role="status"></p>
+  <p class="hint">Để khóa mất hiệu lực trên máy, bấm <strong>Hủy ghép</strong> trong ứng dụng InkPort. Prompt đã lưu vẫn được giữ khi quên khóa.</p>
   <script src="options.js"></script>
 </body>
 </html>

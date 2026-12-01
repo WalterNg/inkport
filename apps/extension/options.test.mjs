@@ -15,3 +15,9 @@ test('Quên khóa trong khi pair trả muộn không lưu lại khóa', async()=
   const pairing=message(h,{type:'pair',code:'code'});await ready;await message(h,{type:'forgetPairing'});release();const result=await pairing;
   assert.ok(result.error);assert.equal(h.storage.pairingKey,undefined);
 });
+test('localPing phát hiện chương trình nền đang chạy hoặc chưa chạy', async()=>{
+  const up=workerHarness(async()=>new Response('',{status:401}));
+  assert.equal((await message(up,{type:'localPing'})).running,true);
+  const down=workerHarness(async()=>{throw Error('ECONNREFUSED');});
+  assert.equal((await message(down,{type:'localPing'})).running,false);
+});

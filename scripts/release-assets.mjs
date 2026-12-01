@@ -1,4 +1,4 @@
-import { readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { copyFile, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
@@ -8,6 +8,8 @@ const projectRoot = fileURLToPath(new URL('../', import.meta.url));
 export const downloadNames = [
   'InkPort-Windows-x64.zip',
   'InkPort-macOS-arm64.zip',
+  'InkPort-Windows-x64.exe',
+  'InkPort-macOS-arm64.dmg',
 ];
 
 export function validateTag(tag, version) {
@@ -20,15 +22,22 @@ export async function prepareDownloads(root, target, arch) {
     throw Error('Chỉ hỗ trợ mac arm64 hoặc win x64.');
   // Chỉ runner build cần thư viện ZIP; bước check tag/publish vẫn chạy không cần npm ci.
   const { createDownloadBundle } = await import('./download-bundles.mjs');
-  const name = target === 'mac' ? downloadNames[1] : downloadNames[0];
-  await createDownloadBundle(root, target, arch, name);
-  return [name];
+  const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+  const zipName = target === 'mac' ? downloadNames[1] : downloadNames[0];
+  const installerName = target === 'mac' ? downloadNames[3] : downloadNames[2];
+  const suffix = target === 'mac' ? 'dmg' : 'exe';
+  await createDownloadBundle(root, target, arch, zipName);
+  await copyFile(
+    join(root, 'dist/releases', `InkPort-${version}-${target}-${arch}-unsigned.${suffix}`),
+    join(root, 'dist/downloads', installerName)
+  );
+  return [zipName, installerName];
 }
 
 export async function verifyDownloads(directory) {
   const files = (await readdir(directory)).filter(name => name !== 'SHA256SUMS.txt').sort();
   if (JSON.stringify(files) !== JSON.stringify([...downloadNames].sort()))
-    throw Error('Phải có đúng 2 gói ZIP: Windows và Mac Apple Silicon, mỗi gói đã kèm extension.');
+    throw Error('Phải có đúng 4 file tải: 2 gói ZIP kèm extension và 2 bộ cài rời (.exe, .dmg).');
   const lines = [];
   for (const name of files) {
     const path = join(directory, name), info = await stat(path);

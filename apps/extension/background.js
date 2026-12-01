@@ -16,7 +16,10 @@ function registerContextMenus() {
   });
   return menuQueue;
 }
-chrome.runtime.onInstalled.addListener(registerContextMenus);
+chrome.runtime.onInstalled.addListener(details => {
+  registerContextMenus();
+  if (details?.reason === 'install') chrome.runtime.openOptionsPage?.().catch?.(() => {});
+});
 chrome.runtime.onStartup.addListener(registerContextMenus);
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   const record = pages.get(tab?.id);
@@ -87,9 +90,22 @@ async function activeProvider() {
 }
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender?.id !== chrome.runtime.id || sender.url !== optionsURL ||
-      !['pair', 'pairingStatus', 'forgetPairing', 'providerGet', 'providerSave', 'providerClearKey'].includes(message?.type)) return;
+      !['pair', 'pairingStatus', 'forgetPairing', 'localPing', 'providerGet', 'providerSave', 'providerClearKey'].includes(message?.type)) return;
   (async () => {
     await storageReady;
+    if (message.type === 'localPing') {
+      try {
+        await fetch(BACKEND + '/extension/status', {
+          method: 'GET',
+          redirect: 'error',
+          signal: AbortSignal.timeout(1500),
+          headers: { 'X-Inkport-Extension-Id': chrome.runtime.id },
+        });
+        return { running: true };
+      } catch {
+        return { running: false };
+      }
+    }
     if (message.type === 'providerGet') {
       const config = await readProviderConfig();
       const provider = config.active === 'byok'

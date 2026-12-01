@@ -1,29 +1,36 @@
-body{font:15px/1.6 'Be Vietnam Pro',sans-serif;max-width:720px;margin:40px auto;padding:24px;color:#253328;background:#F8F5EC}
-.options-brand{display:flex;align-items:center;gap:14px;margin-bottom:12px}
+body{font:15px/1.6 'Be Vietnam Pro',sans-serif;max-width:680px;margin:36px auto;padding:24px;color:#253328;background:#F8F5EC}
+.options-brand{display:flex;align-items:center;gap:12px;margin-bottom:10px}
 .options-brand img{object-fit:contain}
 h1{font-size:24px;font-weight:600;margin:8px 0 6px}
-h2{font-size:17px;font-weight:600;margin:0 0 12px;color:#214B3C}
-.subtitle{margin:0 0 18px;color:#53615b}
-.provider-switch{border:0;padding:0;margin:0 0 18px;display:grid;gap:10px}
-.provider-option{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border:1px solid #c6d3c8;border-radius:10px;background:#fff;cursor:pointer}
-.provider-option:has(input:checked){border-color:#214B3C;background:#eff4ee}
-.provider-option input{margin-top:4px;accent-color:#214B3C}
-.provider-option strong{display:block;color:#172125}
-.provider-option small{display:block;color:#53615b;font-size:13px}
-.card{padding:18px;border:1px solid #d2ded3;border-radius:12px;background:#fff;margin-bottom:16px}
-.field{margin-bottom:12px}
-.field label{display:block;font-size:13px;font-weight:500;margin-bottom:4px;color:#394a42}
-.field input,.field select{width:100%;box-sizing:border-box}
-.field-inline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}
-.field-inline input{flex:1;min-width:180px}
-input,select,button{font:inherit;padding:9px 11px;border:1px solid #bbc9b5;border-radius:7px;background:#fff;color:#172125}
-button{cursor:pointer;background:#214B3C;color:#fff;border-color:#214B3C}
-button.secondary{background:#eaf0e8;color:#163e2e;border-color:#b1bdb2}
+.subtitle{margin:0 0 20px;color:#53615b}
+.ready-banner{padding:14px 16px;margin:0 0 18px;border:1px solid #9ec2ab;border-radius:12px;background:#e8f3ec;color:#163e2e;display:grid;gap:3px}
+.ready-banner strong{font-size:15px}
+.ready-banner span{font-size:13px;color:#214B3C}
+.steps{list-style:none;padding:0;margin:0;display:grid;gap:14px}
+.step-card{display:flex;align-items:flex-start;gap:14px;padding:18px;border:1px solid #d2ded3;border-radius:12px;background:#fff;transition:border-color .2s,background-color .2s}
+.step-card.is-done{border-color:#9ec2ab;background:#f7fbf8}
+.step-badge{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;background:#eaf0e8;color:#214B3C;border:1px solid #c6d3c8;margin-top:1px}
+.step-card.is-done .step-badge{background:#214B3C;color:#fff;border-color:#214B3C}
+.step-body{flex:1;min-width:0}
+.step-body h2{font-size:16px;font-weight:600;margin:0 0 6px;color:#172125}
+.step-desc{margin:0 0 12px;font-size:14px;color:#4a5a52}
+.download-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:10px 0 6px}
+.btn-primary{display:inline-flex;align-items:center;justify-content:center;padding:9px 16px;border-radius:8px;background:#214B3C;color:#fff;font-size:14px;font-weight:600;text-decoration:none;border:1px solid #214B3C}
+.btn-primary:hover{background:#163e2e}
+.link-secondary{font-size:13px;font-weight:500;color:#214B3C;text-underline-offset:3px}
+.link-secondary:hover{color:#163e2e}
+.field-inline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
+.field-inline input{flex:1;min-width:200px}
+input,button{font:inherit;padding:9px 12px;border:1px solid #bbc9b5;border-radius:8px;background:#fff;color:#172125}
+button{cursor:pointer;background:#214B3C;color:#fff;border-color:#214B3C;font-weight:500}
+button:hover:not(:disabled){background:#163e2e}
+button.secondary{background:#eaf0e8;color:#163e2e;border-color:#b1bdb2;font-size:13px;padding:7px 11px}
+button.secondary:hover:not(:disabled){background:#dde8dc}
 button:disabled{opacity:.5;cursor:default}
-.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
-.badge{font-size:12px;font-weight:500;color:#214B3C;margin-left:6px}
-.hint{font-size:13px;color:#53615b;margin:12px 0 0}
-#status,#byok-status{font-size:14px;font-weight:500;color:#214B3C;margin:10px 0 0}
-#notice{white-space:pre-wrap;color:#914c26;font-size:14px;min-height:1.4em}
-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;background:#eff3ed;padding:1px 5px;border-radius:4px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.step-status{margin:8px 0 0;font-size:13px;font-weight:500;color:#53615b}
+.step-status.ok{color:#1b6e44}
+.step-status.warn{color:#946200}
+#notice{white-space:pre-wrap;color:#914c26;font-size:14px;min-height:1.2em;margin:14px 0 4px}
+.hint{font-size:13px;color:#53615b;margin:4px 0 0}
 [hidden]{display:none!important}
